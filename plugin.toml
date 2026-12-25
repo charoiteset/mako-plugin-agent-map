@@ -1,0 +1,31 @@
+id = "agent-map"
+version = "0.23.4"
+publisher = "charoiteset"
+api = 2
+entry = "main.ts"
+permissions = ["sessions:read", "storage", "sessions:write", "fs:project", "fs:data"]
+
+[[contributes.block]]
+id = "map"
+title = "Agent map"
+icon = "layout-grid"
+slots = ["sidebar"]
+
+# Records every session's status changes, also while the view is closed, so
+# the timeline has a past to show when it opens.
+[[contributes.events]]
+id = "activity"
+topics = ["session.status", "session.started", "session.ended", "session.slept"]
+wake = true
+
+[[contributes.command]]
+id = "refresh-map"
+title = "Refresh Agent map"
+
+[[contributes.command]]
+id = "next-waiting"
+title = "Open the Agent Waiting Longest"
+
+[contributes.settings]
+model = { type = "select", label = "Model", description = "Sorts notes and agents when you press Put in order. Auto is the quickest.", default = "Auto (Haiku: fast)", options = ["Auto (Haiku: fast)", "Haiku", "Sonnet", "Opus", "Fable"] }
+adds = { type = "select", label = "Text to add", description = "What Put in order writes over each group. Details are a short line under each title.", default = "Sort with titles", options = ["None, just sort", "Sort with titles", "Sort with details"] }

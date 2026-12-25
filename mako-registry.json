@@ -1,0 +1,30 @@
+{
+  "format": "mako-registry/1",
+  "name": "Agent map for Mako",
+  "plugins": [
+    {
+      "id": "agent-map",
+      "name": "Agent map",
+      "description": "See all your agents on a whiteboard: who works, who waits, and how they relate",
+      "homepage": "https://github.com/charoiteset/mako-plugin-agent-map",
+      "publisher": "charoiteset",
+      "key": "ed25519:CC7KsAV1dbTl7gUB0rfO9Tf4jHPgqggnMQYkd6qdlcs",
+      "versions": [
+        {
+          "version": "0.23.4",
+          "api": 2,
+          "url": "https://github.com/charoiteset/mako-plugin-agent-map/releases/download/v0.23.4/agent-map-0.23.4.makoplugin",
+          "sha256": "eb5d7b9f076245847fd6e3e6513c0548efa12607415bd0d886d73503f8a422cf",
+          "size": 166475,
+          "permissions": [
+            "sessions:read",
+            "storage",
+            "sessions:write",
+            "fs:project",
+            "fs:data"
+          ]
+        }
+      ]
+    }
+  ]
+}

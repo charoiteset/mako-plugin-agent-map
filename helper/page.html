@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Agent map</title>
+<style>
+/* Mako's own: colours from skin/theme.go */
+:root { color-scheme: dark; --lift: 0 1px 3px #0009, 0 8px 20px #0008; --white: #ffffff; --black: #18181b; --paper-black: #2b2d2c; --on-black: #fafafa; --paper-white: #f6f5f0; --on-white: #22231f; --bg: #181b1a; --card: #272a29; --hover: #323534; --line: #434645; --fg: #fafafa; --on-fg: #181b1a; --muted: #a1a5a4; --faint: #717574; --ring: #d4d4d8; --green: #5cc46a; --amber: #e8b04a; --red: #e57e7e; }
+:root.light { color-scheme: light; --lift: 0 1px 2px #0005, 0 6px 14px #0003; --white: #18181b; --black: #ffffff; --paper-black: #f6f5f0; --on-black: #22231f; --paper-white: #2b2d2c; --on-white: #fafafa; --bg: #fff; --card: #f4f4f5; --hover: #e4e4e7; --line: #d4d4d8; --fg: #1a1a1e; --on-fg: #fafafa; --muted: #63636c; --faint: #a1a1aa; --ring: #18181b; --green: #2f9e44; --amber: #c47f10; --red: #dc2626; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 13px/1.4 var(--font, -apple-system), -apple-system, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: default; }
+button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+button:disabled { opacity: .35; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--ring) 50%, transparent); }
+
+/* blank, in the same colour as the Mako page around it */
+#board { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; outline: 0; background: var(--bg); }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#world > svg, #ink > svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+[data-draws] #board { cursor: crosshair; }
+[data-tool=text] #board { cursor: text; }
+[data-tool=eraser] #board { cursor: cell; }
+.panning #board { cursor: grab; }
+
+#lines path { stroke: var(--faint); stroke-width: 1.6; }
+#lines .busy { stroke: var(--muted); }
+#lines .message { stroke-dasharray: 5 5; }
+#ink .line { stroke: var(--colour); }
+#ink .highlight .line { opacity: .4; }
+#ends circle { fill: #fff; stroke: #18181b; pointer-events: auto; cursor: move; }
+#ink .reach { stroke: transparent; }
+#ink .picked .reach { stroke: color-mix(in srgb, var(--fg) 25%, transparent); }
+
+.card, .note, .image { position: absolute; left: 0; top: 0; }
+.card { width: 232px; height: 76px; padding: 0 14px 0 34px; display: flex; flex-direction: column; justify-content: center; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.card b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 17px; }
+.card span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 11.5px; line-height: 17px; }
+.card i { position: absolute; left: 14px; top: calc(50% - 4.5px); width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+.card.working i { background: var(--green); animation: breathe 2s ease-in-out infinite; }
+.card.waiting { box-shadow: inset 0 0 0 1.5px var(--amber); } .card.waiting i { background: var(--amber); }
+.card.error { box-shadow: inset 0 0 0 1.5px var(--red); } .card.error i { background: var(--red); }
+.card.done i { background: var(--green); }
+.card.stopped { opacity: .6; }
+.card.home { width: 216px; height: 58px; padding: 0 14px; background: var(--line); box-shadow: none; }
+.home b { -webkit-line-clamp: 1; font-weight: 600; } .home i { display: none; } .home span { color: inherit; opacity: .75; }
+.picked:not(svg) { outline: 2px solid var(--fg); outline-offset: 3px; }
+@keyframes breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .card i { animation: none !important; } }
+
+.note { padding: 12px; border-radius: 3px; color: #22231f; box-shadow: var(--lift); background: var(--paper); }
+.note.black { color: var(--on-black); } .note.white { color: var(--on-white); }
+.note.bare { padding: 2px 4px; background: none; box-shadow: none; color: var(--colour); }
+.note textarea { display: block; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: inherit; font: inherit; font-size: 15px; line-height: 20px; pointer-events: none; }
+.note.bare textarea { font-size: var(--size); line-height: 1.3; font-weight: 600; }
+.note.writing textarea { pointer-events: auto; user-select: text; -webkit-user-select: text; }
+.image { object-fit: fill; box-shadow: 0 1px 2px #0005, 0 6px 14px #0003; }
+.image img { display: block; width: 100%; height: 100%; border-radius: 3px; pointer-events: none; }
+u { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; }
+.note.bare u { display: none; }
+.note.head { animation: appear .45s ease-out backwards; }
+@keyframes appear { from { opacity: 0; } }
+#lasso { position: absolute; border: 1px solid var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); border-radius: 2px; pointer-events: none; }
+
+/* the bar over an image being marked in Mako: sizes from annotateBar */
+/* on a second row, what a narrow window has no room for */
+#bar { flex: none; padding: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 2px; background: var(--card); }
+#bar button { flex: none; height: 30px; min-width: 30px; padding: 0 7px; display: grid; place-items: center; }
+#bar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#bar hr { flex: none; width: 1px; height: 20px; border: 0; margin: 0 6px; background: var(--line); }
+#pick, #acts { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 2px; }
+#pick { flex: 1 1 0; }
+/* undo, redo and delete stay on the first row: the tools beside them wrap instead */
+#top { flex: 1 1 auto; min-width: 0; display: flex; align-items: start; gap: 2px; }
+#edit { flex: none; display: flex; align-items: center; gap: 2px; }
+#tools, #colours, #widths { display: flex; gap: 2px; }
+#tools [aria-pressed=true] { background: var(--fg); color: var(--on-fg); }
+#colours button, #widths button { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 2px solid transparent; border-radius: 50%; color: var(--fg); }
+#colours button::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--colour); border: 1px solid var(--line); }
+#widths button::before { content: ""; width: 14px; height: var(--width); border-radius: 4px; background: currentColor; }
+#colours [aria-pressed=true], #widths [aria-pressed=true] { border-color: var(--fg); }
+#zoom { width: 44px; text-align: center; flex: none; font-variant-numeric: tabular-nums; }
+#bar #organize { padding: 0 12px; background: var(--fg); color: var(--on-fg); font-weight: 500; }
+#ways { position: fixed; z-index: 1; padding: 4px; display: flex; flex-direction: column; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px var(--line), var(--lift); }
+#bar #ways button { justify-content: start; padding: 0 12px; color: var(--fg); }
+#bar #organize:hover { background: color-mix(in srgb, var(--fg) 88%, transparent); }
+#bar #revert { padding: 0 12px; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); margin-right: 4px; }
+/* closer together in a narrow window, so the line widths still fit beside the colours */
+@media (max-width: 760px) {
+  #top, #pick, #edit, #tools, #colours, #widths { column-gap: 0; }
+  #top #tools button, #top #edit button { min-width: 28px; padding: 0 6px; }
+  #top hr { margin: 0 3px; }
+  #edit hr { display: none; }
+}
+#trouble { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: var(--card); box-shadow: 0 0 0 1px var(--red); }
+</style>
+<body data-tool="select">
+<div id="bar" role="toolbar" aria-label="Tools">
+  <div id="top">
+  <div id="pick">
+    <div id="tools">
+      <button data-pick="note" title="Note (C)" aria-label="Note"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+      <button data-pick="select" title="Select and move (V)" aria-label="Select and move"><svg viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg></button>
+      <button data-pick="pen" title="Pen (P)" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button>
+      <button data-pick="highlight" title="Highlighter (H)" aria-label="Highlighter"><svg viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
+      <button data-pick="arrow" title="Arrow (A)" aria-label="Arrow"><svg viewBox="0 0 24 24"><path d="M13 5H19V11"/><path d="M19 5L5 19"/></svg></button>
+      <button data-pick="rect" title="Rectangle (R)" aria-label="Rectangle"><svg viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></svg></button>
+      <button data-pick="ellipse" title="Ellipse (O)" aria-label="Ellipse"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg></button>
+      <button data-pick="text" title="Text (T)" aria-label="Text"><svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></svg></button>
+      <button data-pick="eraser" title="Eraser (E)" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.500 0-3.400l9.600-9.600c1-1 2.500-1 3.400 0l5.600 5.600c1 1 1 2.500 0 3.400L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button>
+    </div><hr><div id="colours"></div><hr><div id="widths"></div>
+  </div>
+  <div id="edit">
+  <button id="undo" title="Undo (⌘Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+  <button id="redo" title="Redo (⇧⌘Z)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
+  <button id="remove" title="Clear all marks" aria-label="Clear all marks"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg></button>
+  <hr>
+  </div>
+  </div>
+  <div id="acts">
+  <button id="out" title="Zoom out (⌘−)" aria-label="Zoom out"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="8"/><path d="m21 21-5-5M7 10.5h7"/></svg></button>
+  <span id="zoom">100%</span>
+  <button id="in" title="Zoom in (⌘+)" aria-label="Zoom in"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="8"/><path d="m21 21-5-5M7 10.5h7M10.5 7v7"/></svg></button>
+  <button id="all" title="Show everything (⌘0)" aria-label="Show everything"><svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg></button>
+  <hr>
+  <button id="revert" title="Put everything back where it was before Put in order" hidden>Revert</button>
+  <button id="organize" title="Arrange everything on the board. You can revert it." aria-haspopup="menu" aria-expanded="false">Put in order</button>
+  <div id="ways" role="menu" aria-label="Put agents in order" hidden><button role="menuitem" data-way="task">By task</button><button role="menuitem" data-way="status">By status</button><button role="menuitem" data-way="project">By project</button></div>
+  </div>
+</div>
+<div id="board" tabindex="0" aria-label="Board">
+  <div id="world"><svg id="lines"></svg><div id="things"></div><div id="ink"></div><svg id="ends"></svg></div>
+  <div id="lasso" hidden></div>
+</div>
+<div id="trouble" role="alert" hidden>Not saved. Trying again…</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const board = $("board"), world = $("world"), things = $("things"), ink = $("ink"), lines = $("lines");
+// Mako's own: annotateInks, lineWidths and textSizes.
+const INK = [["Red", "#f12e2f"], ["Yellow", "#ffc22e"], ["Green", "#299f51"], ["Blue", "#2563eb"], ["Black", "var(--black)"], ["White", "var(--white)"]];
+const PAPER = ["#f4a9a4", "#f6dc85", "#b4dcaa", "#a4c8f0", "var(--paper-black)", "var(--paper-white)"]; // a note in each of them
+const WIDTHS = [["Thin", 2.5, 19, 2], ["Medium", 4.5, 27, 4], ["Thick", 9, 42, 8]]; // of a line, of text, of its button
+const DRAWS = ["pen", "highlight", "arrow", "rect", "ellipse"];
+const WIDE = { home: [216, 58], agent: [232, 76] };
+const GAP = 16, REACH = 90; // between agents, and from a card to those it leads to
+
+// What is kept: ink and notes, and where each card sits. The cards themselves come from the plugin.
+let doc = { ink: [], notes: [], images: [], cards: {} }, rev = 0, ready = false;
+let cards = { nodes: [], edges: [] };
+let cam = { x: 0, y: 0, z: 1 };
+let tool = "select", colour = 5, paper = 1, width = 1;
+let picked = new Set(), writing = null, act = null, spaceDown = false;
+const undone = [], done = [];
+
+const kindOf = (id) => (id.startsWith("sess:") ? "agent" : "home");
+const nodeOf = (id) => cards.nodes.find((n) => n.id === id);
+const noteOf = (id) => doc.notes.find((n) => n.id === id);
+const inkOf = (id) => doc.ink.find((n) => n.id === id);
+const newId = () => crypto.randomUUID().slice(0, 13);
+const imageOf = (id) => doc.images.find((n) => n.id === id);
+const markOf = (id) => noteOf(id) ?? inkOf(id) ?? imageOf(id); // anything but a card
+const marks = () => [...doc.notes, ...doc.images, ...doc.ink];
+const wide = () => board.clientWidth, high = () => board.clientHeight;
+const onBoard = (e) => { const r = board.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const at = (e) => { const p = onBoard(e); return { x: (p.x - cam.x) / cam.z, y: (p.y - cam.y) / cam.z }; };
+const twoPoint = (line) => ["arrow", "rect", "ellipse"].includes(line.kind);
+
+/* --- where things are --- */
+
+function boxOf(id) {
+  if (nodeOf(id)) { const [w, h] = WIDE[kindOf(id)], p = doc.cards[id]; return p && { x: p.x, y: p.y, w, h }; }
+  const note = noteOf(id) ?? imageOf(id);
+  if (note) return { x: note.x, y: note.y, w: note.w, h: note.h };
+  const line = inkOf(id);
+  if (!line) return null;
+  let [x0, y0] = line.at, x1 = x0, y1 = y0;
+  for (let i = 2; i < line.at.length; i += 2) {
+    x0 = Math.min(x0, line.at[i]); x1 = Math.max(x1, line.at[i]);
+    y0 = Math.min(y0, line.at[i + 1]); y1 = Math.max(y1, line.at[i + 1]);
+  }
+  return { x: x0 + line.x, y: y0 + line.y, w: x1 - x0, h: y1 - y0 };
+}
+const meet = (a, b, room = 0) => a.x < b.x + b.w + room && b.x < a.x + a.w + room && a.y < b.y + b.h + room && b.y < a.y + a.h + room;
+const everything = () => [...cards.nodes, ...marks()].map((n) => n.id);
+
+/** Each card under the one that leads to it: machines, then projects, agents, and the agents those started. */
+function trees() {
+  const parent = new Map();
+  for (const e of cards.edges) if (e.kind !== "agentMessage" && nodeOf(e.from) && (!parent.has(e.to) || e.kind === "parent")) parent.set(e.to, e.from);
+  const under = new Map();
+  for (const n of cards.nodes) under.set(parent.get(n.id), [...(under.get(parent.get(n.id)) ?? []), n.id]);
+  return { parent, under };
+}
+
+/**
+ * Left to right, each card beside the middle of what it leads to; whole trees packed into columns.
+ * Agents in tasks stand with those on the same task instead, under its heading, which gets its place here too.
+ * over tells the room to leave above an agent.
+ */
+function neat(tasks = [], over = () => 0) {
+  const { under } = trees(), spots = {}, inTasks = new Set(tasks.flatMap((t) => t.ids));
+  const place = (id, x, y, seen) => {
+    const [w, h] = WIDE[kindOf(id)];
+    let end = y;
+    for (const child of under.get(id) ?? []) if (!seen.has(child) && !inTasks.has(child)) end = place(child, x + w + REACH, end, new Set([...seen, id])) + GAP;
+    const tall = Math.max(h, end - GAP - y);
+    spots[id] = { x, y: y + (tall - h) / 2 };
+    return y + tall;
+  };
+  const stand = (tops, head) => {
+    const before = new Set(Object.keys(spots));
+    let end = head ? head.h + 10 : 0;
+    for (const id of tops) end = place(id, 0, end + (inTasks.has(id) ? over(id) : 0), new Set()) + GAP;
+    const ids = Object.keys(spots).filter((k) => !before.has(k));
+    return { ids, head, h: end - GAP, w: Math.max(head?.w ?? 0, ...ids.map((k) => spots[k].x + WIDE[kindOf(k)][0])) };
+  };
+  const roots = (under.get(undefined) ?? []).filter((id) => !inTasks.has(id)).map((id) => stand([id]));
+  if (tasks.length) return beside(roots, tasks.map((t) => stand(t.ids, t.head)), spots);
+  const total = roots.reduce((sum, r) => sum + r.h + 56, 0), widest = Math.max(0, ...roots.map((r) => r.w + 100));
+  const shape = Math.max(.5, wide() / high());
+  const tall = Math.max(...roots.map((r) => r.h), total / Math.max(1, Math.round(Math.sqrt((total * shape) / (widest || 1)))));
+  let x = 0, y = 0, columnWide = 0;
+  for (const root of roots) {
+    if (y && y + root.h > tall * 1.1) { x += columnWide + 100; y = 0; columnWide = 0; }
+    for (const id of root.ids) spots[id] = { x: Math.round(spots[id].x + x), y: Math.round(spots[id].y + y) };
+    y += root.h + 56;
+    columnWide = Math.max(columnWide, root.w);
+  }
+  return spots;
+}
+
+/** The projects in one column, and to their right the agents by task, in one column until it's too tall: lines to a second run behind the first. */
+function beside(roots, tasks, spots) {
+  const move = (b, x, y) => { for (const id of b.ids) spots[id] = { x: Math.round(spots[id].x + x), y: Math.round(spots[id].y + y) }; };
+  const total = tasks.reduce((sum, t) => sum + t.h + 48, 0), widest = Math.max(...tasks.map((t) => t.w)) + REACH;
+  const tall = Math.max(1600, ...tasks.map((t) => t.h), Math.sqrt((total * widest) / Math.max(.5, wide() / high())));
+  let x = roots.length ? Math.max(...roots.map((r) => r.w)) + REACH : 0, y = 0, columnWide = 0, bottom = 0;
+  for (const t of tasks) {
+    if (y && y + t.h > tall) { x += columnWide + REACH; y = 0; columnWide = 0; }
+    move(t, x, y);
+    if (t.head) Object.assign(t.head, { x: Math.round(x) - 4, y: Math.round(y) }); // its letters in line with the cards
+    bottom = Math.max(bottom, y + t.h);
+    y += t.h + 48;
+    columnWide = Math.max(columnWide, t.w);
+  }
+  // Projects in the order of their agents, so fewer lines cross, and beside the middle of them.
+  const { under } = trees(), agents = (id) => (under.get(id) ?? []).flatMap((k) => (kindOf(k) === "agent" ? [spots[k].y] : agents(k)));
+  const middleOf = (r) => { const ys = agents(r.ids[0]); return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Infinity; };
+  const order = roots.map((r) => [middleOf(r), r]).sort(([a], [b]) => (a === b ? 0 : a - b)).map(([, r]) => r);
+  let top = Math.max(0, (bottom - order.reduce((sum, r) => sum + r.h + 56, -56)) / 2);
+  for (const r of order) { move(r, 0, top); top += r.h + 56; }
+  return spots;
+}
+
+/** Finds room for cards that have none yet, beside their own project, and moves nothing else. */
+function settle() {
+  const fresh = cards.nodes.filter((n) => !doc.cards[n.id]).map((n) => n.id);
+  const day = Math.floor(Date.now() / 86_400_000);
+  let changed = fresh.length > 0;
+  if (fresh.length === cards.nodes.length && fresh.length) {
+    const spots = neat();
+    const taken = marks().map((n) => boxOf(n.id));
+    const down = taken.length ? Math.max(...taken.map((b) => b.y + b.h)) + 60 : 0; // clear of what was drawn
+    for (const id of fresh) doc.cards[id] = { x: spots[id].x, y: spots[id].y + down };
+  } else {
+    const { parent, under } = trees();
+    const apart = doc.notes.some((n) => n.head) ? 56 : GAP; // not under a heading that may not be theirs
+    for (const id of fresh) {
+      const [w, h] = WIDE[kindOf(id)];
+      const from = doc.cards[parent.get(id)] && boxOf(parent.get(id));
+      const beside = (under.get(parent.get(id)) ?? []).map((k) => k !== id && doc.cards[k]).filter(Boolean);
+      const all = everything().filter((k) => k !== id).map(boxOf).filter(Boolean);
+      const box = from ? { x: beside.length ? Math.min(...beside.map((p) => p.x)) : from.x + from.w + REACH, y: beside.length ? Math.min(...beside.map((p) => p.y)) : from.y, w, h }
+        : { x: Math.min(...all.map((b) => b.x)), y: Math.max(...all.map((b) => b.y + b.h)) + 56, w, h };
+      for (let hit; (hit = all.find((b) => meet(box, b, GAP - 1)));) box.y = hit.y + hit.h + apart;
+      doc.cards[id] = { x: box.x, y: box.y };
+    }
+  }
+  // A filter hides cards for a while; ones not seen for a week are gone.
+  for (const [id, p] of Object.entries(doc.cards)) {
+    if (nodeOf(id)) { if (p.day !== day) { p.day = day; changed = true; } }
+    else if (day - (p.day ?? day) > 7) { delete doc.cards[id]; changed = true; }
+  }
+  return changed;
+}
+
+/* --- drawing it --- */
+
+const drawn = new Map();
+function el(id, make) {
+  let found = drawn.get(id);
+  if (!found) { drawn.set(id, found = make()); found.dataset.id = id; }
+  return found;
+}
+const svg = (name, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", name); if (cls) s.setAttribute("class", cls); return s; };
+const div = (html) => { const d = document.createElement("div"); d.innerHTML = html; things.append(d); return d; };
+const put = (node, key, value) => { if (node[key] !== value) node[key] = value; };
+// WebKit draws a whole svg again for an attribute that is set in it, be it to what it was. So each line of ink is an svg of its own.
+const attr = (node, key, value) => { if (node.getAttribute(key) !== `${value}`) node.setAttribute(key, value); };
+
+const paths = new WeakMap();
+/** A smooth line through the points: curves that meet halfway between them. */
+function pathOf(line) {
+  const p = line.at;
+  if (paths.has(p)) return paths.get(p);
+  const kind = line.kind, [x0, y0, x1, y1] = p;
+  let d = `M${x0} ${y0}`;
+  if (kind === "arrow") {
+    const head = 3 * line.width + 8, a = Math.atan2(y1 - y0, x1 - x0), side = (t) => `${x1 - head * Math.cos(a + t)} ${y1 - head * Math.sin(a + t)}`;
+    d += `L${x1} ${y1}M${side(-.5)}L${x1} ${y1}L${side(.5)}`;
+  } else if (kind === "rect") {
+    const x = Math.min(x0, x1), y = Math.min(y0, y1), w = Math.abs(x1 - x0), h = Math.abs(y1 - y0), r = Math.min(3, w / 2, h / 2);
+    d = `M${x + r} ${y}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - 2 * r}q0 ${r} ${-r} ${r}h${2 * r - w}q${-r} 0 ${-r} ${-r}v${2 * r - h}q0 ${-r} ${r} ${-r}z`;
+  } else if (kind === "ellipse") {
+    const rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2, y = (y0 + y1) / 2, x = Math.min(x0, x1);
+    d = `M${x} ${y}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0`;
+  }
+  if (kind === "arrow" || kind === "rect" || kind === "ellipse") { paths.set(p, d); return d; }
+  if (p.length < 5) d += `L${p.at(-2) + .01} ${p.at(-1)}`;
+  for (let i = 2; i < p.length - 2; i += 2) d += `Q${p[i]} ${p[i + 1]} ${(p[i] + p[i + 2]) / 2} ${(p[i + 1] + p[i + 3]) / 2}`;
+  if (p.length > 4) d += `L${p.at(-2)} ${p.at(-1)}`;
+  paths.set(p, d);
+  return d;
+}
+
+// While Organize or Revert runs, how far each thing still is from its place.
+let gliding = null;
+function glide(was) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const far = new Map();
+  for (const id of everything()) { const a = was.get(id), b = boxOf(id); if (a && b) far.set(id, { x: a.x - b.x, y: a.y - b.y }); }
+  const start = performance.now(), mine = gliding = { far, left: 1 };
+  (function go() {
+    if (gliding !== mine) return;
+    const t = Math.min(1, (performance.now() - start) / 450);
+    mine.left = (1 - t) ** 3;
+    if (t === 1) gliding = null;
+    paint();
+    if (t < 1) requestAnimationFrame(go);
+  })();
+}
+const off = (id) => { const f = gliding?.far.get(id); return f ? { x: f.x * gliding.left, y: f.y * gliding.left } : { x: 0, y: 0 }; };
+
+function link(from, to) {
+  const a = boxOf(from), b = boxOf(to);
+  if (!a || !b) return "";
+  for (const [r, o] of [[a, off(from)], [b, off(to)]]) { r.x += o.x; r.y += o.y; }
+  const mid = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 }), p = mid(a), q = mid(b);
+  const across = Math.max(b.x - a.x - a.w, a.x - b.x - b.w), along = Math.max(b.y - a.y - a.h, a.y - b.y - b.h);
+  if (across >= 24 || across >= along) { // sideways wherever there is room, so lines fan out from one side
+    const s = Math.sign(q.x - p.x) || 1, x0 = p.x + (s * a.w) / 2, x1 = q.x - (s * b.w) / 2, bend = Math.max(20, Math.abs(x1 - x0) / 2);
+    return `M${x0} ${p.y}C${x0 + s * bend} ${p.y} ${x1 - s * bend} ${q.y} ${x1} ${q.y}`;
+  }
+  const s = Math.sign(q.y - p.y) || 1, y0 = p.y + (s * a.h) / 2, y1 = q.y - (s * b.h) / 2, bend = Math.max(20, Math.abs(y1 - y0) / 2);
+  return `M${p.x} ${y0}C${p.x} ${y0 + s * bend} ${q.x} ${y1 - s * bend} ${q.x} ${y1}`;
+}
+
+function look() {
+  world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`;
+  $("zoom").textContent = `${Math.round(cam.z * 100)}%`;
+}
+
+let asked = false;
+const draw = () => { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; paint(); }); } };
+function paint() {
+  const here = new Set();
+  const mark = (id, node) => { here.add(id); node.classList.toggle("picked", picked.has(id)); };
+  for (const n of cards.nodes) {
+    const p = doc.cards[n.id];
+    if (!p) continue;
+    const node = el(n.id, () => div("<i></i><b></b><span></span>"));
+    put(node, "className", `card ${kindOf(n.id)} ${n.status ?? ""}`);
+    put(node.children[1], "textContent", n.label);
+    put(node.children[2], "textContent", n.detail ?? "");
+    put(node, "title", n.label);
+    const o = off(n.id);
+    node.style.transform = `translate(${p.x + o.x}px, ${p.y + o.y}px)`;
+    mark(n.id, node);
+  }
+  for (const n of doc.notes) {
+    const node = el(n.id, () => {
+      const d = div('<textarea spellcheck="false" tabindex="-1"></textarea><u></u>');
+      d.firstChild.addEventListener("input", () => { const note = noteOf(n.id); note.text = d.firstChild.value; delete note.head; fit(note, d); draw(); save(); });
+      d.firstChild.addEventListener("blur", () => endWriting());
+      return d;
+    });
+    const o = off(n.id), [, , size] = WIDTHS[n.size ?? 1];
+    put(node, "className", `note${n.bare ? " bare" : ""}${n.head ? " head" : ""}${writing === n.id ? " writing" : ""} ${n.bare ? "" : (["black", "white"][n.colour - 4] ?? "")}`);
+    if (node.firstChild.value !== n.text) node.firstChild.value = n.text;
+    node.style.cssText = `transform: translate(${n.x + o.x}px, ${n.y + o.y}px); width: ${n.w}px; height: ${n.h}px; --paper: ${PAPER[n.colour]}; --colour: ${INK[n.colour][1]}; --size: ${size}px`;
+    mark(n.id, node);
+  }
+  for (const n of doc.images) {
+    const node = el(n.id, () => { const d = div('<img alt="" draggable="false"><u></u>'); d.firstChild.src = `image/${n.file}`; return d; });
+    const o = off(n.id);
+    put(node, "className", "image");
+    node.style.cssText = `transform: translate(${n.x + o.x}px, ${n.y + o.y}px); width: ${n.w}px; height: ${n.h}px`;
+    mark(n.id, node);
+  }
+  for (const n of doc.ink) {
+    const node = el(n.id, () => { const s = svg("svg"); s.append(svg("path", "reach"), svg("path", "line")); ink.append(s); return s; });
+    const d = pathOf(n);
+    if (node.d !== d) { node.d = d; for (const p of node.children) p.setAttribute("d", d); }
+    const o = off(n.id);
+    attr(node, "class", picked.has(n.id) ? `${n.kind} picked` : n.kind);
+    attr(node, "style", `transform: translate(${n.x + o.x}px, ${n.y + o.y}px); --colour: ${INK[n.colour][1]}`);
+    attr(node.children[1], "stroke-width", n.width);
+    if (picked.has(n.id)) attr(node.children[0], "stroke-width", n.width + 12 / cam.z); // seen only then
+    mark(n.id, node);
+  }
+  for (const [id, node] of drawn) if (!here.has(id)) { node.remove(); drawn.delete(id); }
+  // The two ends of a picked arrow or shape, to move on their own.
+  const one = tool === "select" && picked.size === 1 && !gliding && inkOf([...picked][0]);
+  $("ends").replaceChildren(...(one && twoPoint(one) ? [0, 2] : []).map((i) => {
+    const c = svg("circle");
+    for (const [k, v] of Object.entries({ cx: one.at[i] + one.x, cy: one.at[i + 1] + one.y, r: 5 / cam.z, "stroke-width": 1.5 / cam.z, "data-end": i })) c.setAttribute(k, v);
+    return c;
+  }));
+  while (lines.childElementCount > cards.edges.length) lines.lastChild.remove();
+  cards.edges.forEach((e, i) => {
+    const line = lines.children[i] ?? lines.appendChild(svg("path"));
+    attr(line, "d", link(e.from, e.to));
+    attr(line, "class", `${nodeOf(e.to)?.status === "working" ? "busy" : ""} ${e.kind === "agentMessage" ? "message" : ""}`);
+  });
+  bars();
+  look();
+}
+
+function bars() {
+  document.body.dataset.tool = tool;
+  document.body.toggleAttribute("data-draws", DRAWS.includes(tool) || tool === "note");
+  for (const b of document.querySelectorAll("[data-pick]")) b.setAttribute("aria-pressed", b.dataset.pick === tool);
+  const mine = [...picked].map(markOf).filter(Boolean), one = mine.find((n) => n.colour !== undefined);
+  const ink = one ? one.colour : tool === "note" ? paper : colour, weight = one ? (one.size ?? WIDTHS.findIndex((w) => w[1] === one.weight)) : width;
+  [...$("colours").children].forEach((b, i) => b.setAttribute("aria-pressed", i === ink));
+  [...$("widths").children].forEach((b, i) => b.setAttribute("aria-pressed", i === weight));
+  $("undo").disabled = !done.length;
+  $("redo").disabled = !undone.length;
+  $("remove").disabled = !marks().length;
+  $("remove").title = mine.length ? "Delete (⌫)" : "Clear all marks";
+  $("remove").ariaLabel = mine.length ? "Delete" : "Clear all marks";
+  $("revert").hidden = !doc.before;
+}
+/** Changes what is picked, as picking a colour or a weight does in Mako. */
+function restyle(change) {
+  const mine = [...picked].map(markOf).filter((n) => n && n.colour !== undefined);
+  if (!mine.length) return;
+  keep();
+  mine.forEach(change);
+  paint();
+  for (const n of mine) if (n.text !== undefined) fit(n);
+  save();
+}
+INK.forEach(([name, value], i) => {
+  const b = document.createElement("button");
+  b.title = b.ariaLabel = name;
+  b.style.setProperty("--colour", value);
+  b.onclick = () => { if (tool === "note") paper = i; else colour = i; restyle((n) => { n.colour = i; }); draw(); };
+  $("colours").append(b);
+});
+WIDTHS.forEach(([name, line, , tall], i) => {
+  const b = document.createElement("button");
+  b.title = b.ariaLabel = name;
+  b.style.setProperty("--width", `${tall}px`);
+  b.onclick = () => {
+    width = i;
+    restyle((n) => { if (n.bare) n.size = i; else if (n.at) { n.width *= line / n.weight; n.weight = line; n.at = [...n.at]; } });
+    draw();
+  };
+  $("widths").append(b);
+});
+
+/* --- the view --- */
+
+const remember = () => { localStorage.cam = JSON.stringify(cam); };
+function zoomTo(z, x = wide() / 2, y = high() / 2) {
+  z = Math.min(4, Math.max(.1, z));
+  cam = { x: x - ((x - cam.x) / cam.z) * z, y: y - ((y - cam.y) / cam.z) * z, z };
+  draw(); look(); remember();
+}
+function showAll() {
+  const all = everything().map(boxOf).filter(Boolean);
+  if (!all.length) cam = { x: wide() / 2, y: high() / 2, z: 1 };
+  else {
+    const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
+    const w = Math.max(...all.map((b) => b.x + b.w)) - x0, h = Math.max(...all.map((b) => b.y + b.h)) - y0;
+    const z = Math.min(1.25, Math.max(.1, Math.min((wide() - 100) / w, (high() - 110) / h)));
+    cam = { x: (wide() - w * z) / 2 - x0 * z, y: (high() - h * z) / 2 - y0 * z, z };
+  }
+  look(); remember();
+}
+board.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) return zoomTo(cam.z * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * .01), onBoard(e).x, onBoard(e).y);
+  cam.x -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+  if (!e.shiftKey || e.deltaX) cam.y -= e.deltaY;
+  look(); remember();
+}, { passive: false });
+// Mako's pages run in WebKit, where a pinch comes as a gesture.
+let pinch = 1;
+document.addEventListener("gesturestart", (e) => { e.preventDefault(); pinch = cam.z; });
+document.addEventListener("gesturechange", (e) => { e.preventDefault(); zoomTo(pinch * e.scale, onBoard(e).x, onBoard(e).y); });
+document.addEventListener("gestureend", (e) => e.preventDefault());
+
+/* --- undo and saving --- */
+
+const copy = () => JSON.stringify(doc);
+function keep(was = copy()) { done.push(was); if (done.length > 100) done.shift(); undone.length = 0; }
+function step(from, to) {
+  if (!from.length) return;
+  endWriting();
+  to.push(copy());
+  doc = JSON.parse(from.pop());
+  settle(); // an agent may have started since
+  picked = new Set([...picked].filter((id) => boxOf(id)));
+  draw(); save();
+}
+
+let timer, saving = false, again = false;
+function trouble(words) { $("trouble").textContent = words; $("trouble").hidden = false; clearTimeout(trouble.timer); trouble.timer = setTimeout(() => { $("trouble").hidden = true; }, 5000); }
+const save = () => { if (ready) { clearTimeout(timer); timer = setTimeout(store, 250); } };
+async function store() {
+  if (saving) return void (again = true);
+  saving = true; again = false;
+  try {
+    const answer = await fetch("board", { method: "PUT", body: JSON.stringify({ rev, doc }) });
+    if (answer.status === 409) await loadBoard(); // another window saved first
+    else if (!answer.ok) throw new Error(answer.status);
+    else ({ rev } = await answer.json());
+  } catch {
+    trouble("Not saved. Trying again…");
+    again = false;
+    timer = setTimeout(store, 3000);
+  }
+  saving = false;
+  if (again) store();
+}
+async function loadBoard() {
+  const found = await (await fetch("board")).json();
+  rev = found.rev;
+  if (found.doc) doc = { images: [], ...found.doc };
+  done.length = undone.length = 0;
+  draw();
+}
+
+/* --- notes --- */
+
+function fit(note, node = drawn.get(note.id)) {
+  const area = node.firstChild, pad = note.bare ? 4 : 24;
+  if (note.bare) { // as wide as what it says
+    area.style.whiteSpace = "pre"; area.style.width = "0";
+    note.w = Math.max(24, area.scrollWidth + 12);
+    area.style.width = ""; node.style.width = `${note.w}px`;
+  }
+  area.style.height = "0";
+  const need = area.scrollHeight + pad;
+  area.style.height = "";
+  note.h = note.bare ? need : Math.max(note.least ?? 120, need);
+}
+function write(id) {
+  if (writing) endWriting();
+  writing = id; picked = new Set([id]);
+  paint(); fit(noteOf(id)); paint();
+  const area = drawn.get(id).firstChild;
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+let before = null; // the board as it was when writing began
+function endWriting() {
+  if (!writing) return;
+  const id = writing, note = noteOf(id);
+  writing = null;
+  if (note && !note.text.trim()) { doc.notes = doc.notes.filter((n) => n !== note); picked.delete(id); }
+  if (before && before !== copy()) { keep(before); save(); }
+  before = null;
+  drawn.get(id)?.firstChild.blur();
+  draw();
+}
+function addNote(p, bare) {
+  endWriting();
+  before = copy();
+  const note = { id: newId(), x: Math.round(p.x - (bare ? 4 : 90)), y: Math.round(p.y - (bare ? WIDTHS[width][2] * .65 : 60)), w: bare ? 260 : 180, h: bare ? 32 : 120, text: "", colour: bare ? colour : paper, bare, ...(bare && { size: width }) };
+  doc.notes.push(note);
+  tool = "select";
+  write(note.id);
+}
+function remove(gone) {
+  if (!marks().some((n) => gone(n.id))) return;
+  keep();
+  for (const kind of ["notes", "images", "ink"]) doc[kind] = doc[kind].filter((n) => !gone(n.id));
+  picked = new Set([...picked].filter((id) => boxOf(id)));
+  draw(); save();
+}
+const removePicked = () => remove((id) => picked.has(id));
+
+/* --- images, pasted or dropped --- */
+
+async function addImages(files, p) {
+  for (const file of files) {
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) continue;
+    try {
+      const answer = await fetch("image", { method: "PUT", body: file });
+      if (!answer.ok) throw new Error(answer.status);
+      const { file: name } = await answer.json();
+      const img = new Image();
+      img.src = `image/${name}`;
+      await img.decode();
+      const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      keep();
+      const image = { id: newId(), file: name, x: Math.round(p.x - w / 2), y: Math.round(p.y - h / 2), w, h };
+      doc.images.push(image);
+      tool = "select"; picked = new Set([image.id]);
+      p = { x: p.x + 30, y: p.y + 30 };
+      draw(); save();
+    } catch { trouble("That image couldn't be added."); }
+  }
+}
+const middle = () => ({ x: (wide() / 2 - cam.x) / cam.z, y: (high() / 2 - cam.y) / cam.z });
+addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files ?? [])];
+  if (files.length) { e.preventDefault(); return void addImages(files, middle()); }
+  const text = e.clipboardData?.getData("text/plain").trim();
+  if (writing || !text) return;
+  e.preventDefault();
+  addNote(middle(), false);
+  const note = noteOf(writing);
+  note.text = text;
+  paint(); fit(note); endWriting();
+});
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => { e.preventDefault(); addImages([...e.dataTransfer.files], at(e)); });
+
+/* --- Organize --- */
+
+const spotsNow = () => Object.fromEntries(everything().map((id) => { const n = nodeOf(id) ? doc.cards[id] : markOf(id); return [id, { x: n.x, y: n.y, ...(n.at && { at: n.at }) }]; }));
+const boxesNow = () => new Map(everything().map((id) => [id, boxOf(id)]));
+const around = (boxes) => { const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y)); return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y }; };
+
+/** Fills rows left to right, no wider than most. */
+function shelves(blocks, most, x0, y0, gap = 24) {
+  let x = x0, y = y0, tall = 0;
+  for (const b of blocks) {
+    if (x > x0 && x + b.box.w > x0 + most) { x = x0; y += tall + gap; tall = 0; }
+    b.to = { x, y };
+    x += b.box.w + gap; tall = Math.max(tall, b.box.h);
+  }
+  return y + tall;
+}
+
+/** The notes or agents (kind) in named groups by what their texts say, or null when that can't be told. */
+async function sorted(kind, things, textOf, failed) {
+  if (things.length < 2) return null;
+  try {
+    const answer = await fetch("sort", { method: "POST", body: JSON.stringify({ kind, texts: things.map(textOf) }) });
+    if (!answer.ok) throw new Error(answer.status);
+    return (await answer.json()).map((g) => ({ name: g.name, summary: g.summary, ids: g[kind].map((i) => things[i].id) }));
+  } catch {
+    trouble(failed);
+    return null;
+  }
+}
+const topics = () => sorted("notes", doc.notes.filter((n) => !n.bare), (n) => n.text, "Couldn't read the notes, so they're grouped by colour only.");
+/** The agents that are sorted by task. One that another agent started stays with that one. */
+const leads = () => { const { parent } = trees(); return cards.nodes.filter((n) => kindOf(n.id) === "agent" && !parent.get(n.id)?.startsWith("sess:")); };
+const tasks = () => sorted("agents", leads(), (n) => n.label, "Couldn't sort the agents by task, so they're grouped by project only.");
+
+const STATUS = { waiting: "Needs you", error: "Needs you", working: "Working", compacting: "Working", stopped: "Saved" };
+/** The agents under Mako's own words for how they are. One goes by the most pressing of itself and those it started. */
+function byStatus() {
+  const { under } = trees(), order = ["Needs you", "Working", "Idle", "Saved"];
+  const rank = (id, seen = [id]) => Math.min(order.indexOf(STATUS[nodeOf(id).status] ?? "Idle"), ...(under.get(id) ?? []).filter((k) => !seen.includes(k)).map((k) => rank(k, [...seen, k])));
+  const ranks = leads().map((n) => [n.id, rank(n.id)]);
+  return order.map((name, i) => ({ name, ids: ranks.filter(([, r]) => r === i).map(([id]) => id) }));
+}
+
+let organizing = false;
+/** Arranges the board, the agents by "task", "status" or "project": beside the card of their own. */
+async function organize(way = "task") {
+  if (organizing) return;
+  endWriting();
+  organizing = true;
+  $("organize").disabled = true; $("organize").textContent = "Putting in order…";
+  const [byTopic, byTask, adds] = await Promise.all([topics(), way === "task" ? tasks() : null, fetch("adds").then((r) => r.json()).catch(() => "headings")]);
+  while (act) await new Promise((done) => setTimeout(done, 100)); // not under someone's hand
+  arrange(byTopic, way === "status" ? byStatus() : byTask, adds !== "nothing");
+  $("organize").disabled = false; $("organize").textContent = "Put in order";
+  organizing = false;
+}
+
+/** headed: with a heading over each group, and its summary where it has one. */
+function arrange(byTopic, agentGroups, headed) {
+  endWriting();
+  const before = spotsNow(), heads = doc.notes.filter((n) => n.head);
+  keep();
+  doc.notes = doc.notes.filter((n) => !n.head); // new ones come with the new groups
+  const was = boxesNow();
+  const moved = new Map(); // how far each thing goes
+  const go = (id, to) => moved.set(id, { x: Math.round(to.x) - was.get(id).x, y: Math.round(to.y) - was.get(id).y });
+
+  // Ink belongs to what its ends touch, so a circle stays round its card and an arrow keeps joining two.
+  const solid = [...cards.nodes, ...doc.notes, ...doc.images].map((n) => n.id);
+  const reach = 28, dist = (b, x, y) => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h));
+  const nearest = (x, y) => solid.map((id) => [dist(was.get(id), x, y), id]).filter(([d]) => d <= reach).sort((a, b) => a[0] - b[0])[0]?.[1];
+  const holds = new Map(), loose = [];
+  for (const line of doc.ink) {
+    const box = was.get(line.id), q = line.at;
+    let ends = [nearest(q[0] + line.x, q[1] + line.y), nearest(q.at(-2) + line.x, q.at(-1) + line.y)];
+    const inside = solid.filter((id) => meet(box, was.get(id))).map((id) => {
+      const b = was.get(id), w = Math.min(b.x + b.w, box.x + box.w) - Math.max(b.x, box.x), h = Math.min(b.y + b.h, box.y + box.h) - Math.max(b.y, box.y);
+      return [(w * h) / (b.w * b.h), id];
+    }).sort((a, b) => b[0] - a[0])[0]?.[1];
+    if (line.kind === "rect" || line.kind === "ellipse") ends = [inside, inside];
+    else if (!ends[0] && !ends[1]) ends = [inside, inside];
+    const [a, b] = [ends[0] ?? ends[1], ends[1] ?? ends[0]];
+    if (a) holds.set(line.id, [a, b]); else loose.push(line.id);
+  }
+
+  // A text beside a note, an image or a card goes along with it. Loose strokes close together are one drawing, with the text by them.
+  const texts = doc.notes.filter((n) => n.bare).map((n) => n.id), follows = new Map();
+  for (const id of texts) {
+    const host = solid.filter((k) => !texts.includes(k) && meet(was.get(id), was.get(k), 20))[0];
+    if (host) follows.set(id, host);
+  }
+  let drawings = [];
+  for (const id of [...loose, ...texts.filter((k) => !follows.has(k))]) {
+    const near = drawings.filter((d) => d.some((k) => meet(was.get(k), was.get(id), 26)));
+    drawings = [...drawings.filter((d) => !near.includes(d)), [...near.flat(), id]];
+  }
+  // Room for a thing is room for the text and ink that go along with it, too.
+  const block = (ids) => ({ ids, box: around([...ids, ...[...follows].filter(([, h]) => ids.includes(h)).map(([k]) => k), ...[...holds].filter(([, [a, b]]) => a === b && ids.includes(a)).map(([k]) => k)].map((k) => was.get(k))) });
+  const reading = (a, b) => Math.round((a.box.y - b.box.y) / 80) || a.box.x - b.box.x;
+  const sticky = doc.notes.filter((n) => !n.bare);
+  const heading = (g) => headed && g?.name && ({ id: newId(), text: g.summary ? `${g.name}\n${g.summary}` : g.name, x: 0, y: 0, w: 0, h: 0, colour: 5, size: 0, bare: true, head: true });
+  // Notes: those about the same thing in one bunch, a colour at a time in each.
+  const topic = new Map((byTopic ?? []).flatMap((g, i) => g.ids.map((id) => [id, i])));
+  const bunches = Object.values(Object.groupBy(sticky, (n) => topic.get(n.id) ?? 999)).map((notes) => {
+    const blocks = INK.flatMap((_, i) => notes.filter((n) => n.colour === i).map((n) => block([n.id])).sort(reading));
+    return { blocks, head: heading(byTopic?.[topic.get(notes[0].id)]) };
+  });
+  // Agents: those of a group together. One may have come or gone while they were read.
+  const unread = new Set(agentGroups ? leads().map((n) => n.id) : []);
+  const groupsOfAgents = (agentGroups ?? []).map((g) => ({ ...g, ids: g.ids.filter((id) => unread.delete(id)) }));
+  const other = groupsOfAgents.find((g) => g.name === "Other");
+  if (unread.size) other ? other.ids.push(...unread) : groupsOfAgents.push({ name: "Other", ids: [...unread] });
+  const jobs = groupsOfAgents.filter((g) => g.ids.length).map((g) => ({ ids: g.ids, head: heading(g) }));
+  const titles = [...bunches, ...jobs].map((b) => b.head).filter(Boolean);
+  doc.notes.push(...titles); paint();
+  for (const n of titles) fit(n); // as big as what they say, before room is made for them
+  const groups = [
+    doc.images.map((n) => block([n.id])).sort(reading),
+    drawings.filter((d) => d.every((k) => texts.includes(k))).map(block).sort(reading),
+    drawings.filter((d) => !d.every((k) => texts.includes(k))).map(block).sort(reading),
+  ].filter((g) => g.length);
+
+  const over = (id) => Math.max(0, ...[...follows].filter(([, h]) => h === id).map(([k]) => was.get(id).y - was.get(k).y + 6)); // for a text above it
+  const tree = neat(jobs, over), trunk = [...cards.nodes.map((n) => ({ ...boxOf(n.id), ...tree[n.id] })), ...jobs.filter((j) => j.head).map((j) => boxOf(j.head.id))];
+  for (const n of cards.nodes) go(n.id, tree[n.id]);
+  const all = [...bunches.flatMap((b) => b.blocks), ...groups.flat()], room = all.reduce((sum, b) => sum + (b.box.w + 24) * (b.box.h + 24), 0);
+  const most = Math.max(620, Math.sqrt(room) * 1.25, ...all.map((b) => b.box.w));
+  const span = trunk.length ? around(trunk) : { x: 0, y: 0, w: -110, h: 0 };
+  let y = span.y;
+  const left = span.x + span.w + 110;
+  if (bunches.length) {
+    for (const b of bunches) {
+      const each = Math.max(...b.blocks.map((n) => n.box.w)), across = bunches.length === 1 ? most : (each + 24) * Math.min(3, Math.ceil(Math.sqrt(b.blocks.length)));
+      shelves(b.blocks, Math.min(across, most), 0, b.head ? b.head.h + 10 : 0);
+      b.box = around([...b.blocks.map((n) => ({ ...n.to, w: n.box.w, h: n.box.h })), ...(b.head ? [{ x: 0, y: 0, w: b.head.w, h: b.head.h }] : [])]);
+    }
+    const pair = bunches.length > 2 ? 2 * Math.max(...bunches.map((b) => b.box.w)) + 72 : 0; // at least two bunches side by side
+    y = shelves(bunches, Math.max(most, pair), left, y, 72) + (groups.length ? 72 : 56);
+    for (const b of bunches) for (const n of b.blocks) n.to = { x: n.to.x + b.to.x, y: n.to.y + b.to.y };
+  }
+  for (const g of groups) y = shelves(g, most, left, y) + 56;
+  // The shorter side is centred on the taller.
+  const down = Math.round((span.h - (y - 56 - span.y)) / 2);
+  for (const b of all) for (const id of b.ids) go(id, { x: b.to.x + was.get(id).x - b.box.x, y: b.to.y + was.get(id).y - b.box.y + (trunk.length ? down : 0) });
+  for (const b of bunches) if (b.head) Object.assign(b.head, { x: Math.round(b.to.x) - 4, y: Math.round(b.to.y) + (trunk.length ? down : 0) }); // its letters in line with the notes
+  for (const [id, host] of follows) moved.set(id, moved.get(host));
+
+  for (const id of solid) { const n = nodeOf(id) ? doc.cards[id] : markOf(id), d = moved.get(id); n.x += d.x; n.y += d.y; }
+  for (const line of doc.ink) {
+    const [a, b] = (holds.get(line.id) ?? [line.id, line.id]).map((id) => moved.get(id));
+    line.x += a.x; line.y += a.y;
+    if (a.x === b.x && a.y === b.y) continue;
+    const n = line.at.length / 2 - 1; // stretched between the two
+    line.at = line.at.map((v, i) => +(v + ((i % 2 ? b.y - a.y : b.x - a.x) * Math.floor(i / 2)) / (n || 1)).toFixed(1));
+  }
+  doc.before = before; doc.headsBefore = heads;
+  picked.clear(); tool = "select";
+  showAll(); glide(was); save();
+}
+
+/** Puts everything back where it was before Organize. What came or changed since stays. */
+function revert() {
+  endWriting();
+  const was = boxesNow(), before = doc.before;
+  keep();
+  doc.notes = [...doc.notes.filter((n) => !n.head), ...(doc.headsBefore ?? [])];
+  for (const [id, p] of Object.entries(before)) {
+    const n = nodeOf(id) || doc.cards[id] ? doc.cards[id] : markOf(id);
+    if (n) Object.assign(n, p);
+  }
+  delete doc.before; delete doc.headsBefore;
+  showAll(); glide(was); save();
+}
+
+/* --- pointer --- */
+
+const tell = (action, id) => fetch("do", { method: "POST", body: JSON.stringify({ action, id }) }).catch(() => {});
+/** The points a mark's line runs through. */
+function outline(line) {
+  const [x0, y0, x1, y1] = line.at;
+  if (line.kind === "rect") return [x0, y0, x1, y0, x1, y1, x0, y1, x0, y0];
+  if (line.kind === "ellipse") return Array.from({ length: 33 }, (_, i) => (i * Math.PI) / 16).flatMap((t) => [(x0 + x1) / 2 + (Math.cos(t) * (x1 - x0)) / 2, (y0 + y1) / 2 + (Math.sin(t) * (y1 - y0)) / 2]);
+  return line.at;
+}
+/** Whether p is on the line, or no more than room from it on screen. */
+function near(line, p, room) {
+  const q = outline(line), x = p.x - line.x, y = p.y - line.y, reach = room / cam.z + line.width / 2;
+  for (let i = 0; i < q.length; i += 2) {
+    const j = Math.min(i + 2, q.length - 2), dx = q[j] - q[i], dy = q[j + 1] - q[i + 1];
+    const t = Math.max(0, Math.min(1, ((x - q[i]) * dx + (y - q[i + 1]) * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(x - q[i] - t * dx, y - q[i + 1] - t * dy) <= reach) return true;
+  }
+  return false;
+}
+/** Rubs out every mark under p. Cards are not marks. */
+function rub(p) {
+  const under = (n) => meet({ x: p.x, y: p.y, w: 0, h: 0 }, n);
+  const count = marks().length;
+  doc.ink = doc.ink.filter((line) => !near(line, p, 9));
+  doc.notes = doc.notes.filter((n) => !under(n));
+  doc.images = doc.images.filter((n) => !under(n));
+  if (marks().length !== count) draw();
+}
+
+let lastTap = { id: "", time: 0 };
+board.addEventListener("pointerdown", (e) => {
+  const line = tool === "select" && !e.target.dataset.end && doc.ink.findLast((n) => near(n, at(e), 6)); // ink lies over the rest
+  const id = line ? line.id : e.target.closest("[data-id]")?.dataset.id ?? "";
+  if (writing && id === writing && e.target.tagName === "TEXTAREA") return; // placing the caret
+  e.preventDefault();
+  endWriting();
+  board.focus({ preventScroll: true });
+  if (act || e.button === 2) return;
+  board.setPointerCapture(e.pointerId);
+  const p = at(e), start = { p, sx: e.clientX, sy: e.clientY, moved: false };
+  if (e.button === 1 || spaceDown) act = { ...start, kind: "pan", cam: { ...cam } };
+  else if (DRAWS.includes(tool)) {
+    const [, weight] = WIDTHS[width], was = copy();
+    const line = { id: newId(), kind: tool, x: 0, y: 0, at: [p.x, p.y], colour, weight, width: +((weight * (tool === "highlight" ? 5 : 1)) / cam.z).toFixed(2) };
+    if (twoPoint(line)) line.at.push(p.x, p.y);
+    doc.ink.push(line);
+    act = { ...start, kind: twoPoint(line) ? "shape" : "pen", line, was };
+    draw();
+  } else if (tool === "eraser") { act = { ...start, kind: "eraser", was: copy(), count: marks().length, last: p }; rub(p); }
+  else if (tool === "select" && e.target.dataset.end) act = { ...start, kind: "end", was: copy(), line: inkOf([...picked][0]), end: +e.target.dataset.end };
+  else if (tool === "note" || tool === "text") act = { ...start, kind: "place" };
+  else if (id && !line && e.target.tagName === "U") act = { ...start, kind: "size", was: copy(), note: noteOf(id) ?? imageOf(id), w: boxOf(id).w, h: boxOf(id).h };
+  else if (id) {
+    if (e.shiftKey) picked.has(id) ? picked.delete(id) : picked.add(id);
+    else if (!picked.has(id)) picked = new Set([id]);
+    act = { ...start, kind: "drag", id, was: copy(), from: [...picked].map((k) => { const n = nodeOf(k) ? doc.cards[k] : markOf(k); return { k, x: n.x, y: n.y }; }) };
+    draw();
+  } else act = { ...start, kind: "lasso", had: e.shiftKey ? new Set(picked) : new Set() };
+});
+board.addEventListener("pointermove", (e) => {
+  if (!act) return;
+  const p = at(e);
+  if (!act.moved && Math.hypot(e.clientX - act.sx, e.clientY - act.sy) < (act.kind === "pen" ? 0 : 4)) return;
+  act.moved = true;
+  if (act.kind === "pan") { cam.x = act.cam.x + e.clientX - act.sx; cam.y = act.cam.y + e.clientY - act.sy; look(); }
+  else if (act.kind === "pen") {
+    let q = act.line.at;
+    for (const m of e.getCoalescedEvents?.() ?? [e]) {
+      const n = at(m);
+      if (Math.hypot(n.x - q.at(-2), n.y - q.at(-1)) * cam.z > 1.5) q = [...q, +n.x.toFixed(1), +n.y.toFixed(1)];
+    }
+    act.line.at = q;
+    draw();
+  } else if (act.kind === "shape" || act.kind === "end") {
+    const i = act.kind === "shape" ? 2 : act.end, q = [...act.line.at];
+    let x = p.x - act.line.x, y = p.y - act.line.y;
+    if (e.shiftKey && act.line.kind !== "arrow") { // a square or a circle
+      const [fx, fy] = [q[2 - i], q[3 - i]], side = Math.max(Math.abs(x - fx), Math.abs(y - fy));
+      x = fx + Math.sign(x - fx || 1) * side; y = fy + Math.sign(y - fy || 1) * side;
+    }
+    q[i] = +x.toFixed(1); q[i + 1] = +y.toFixed(1);
+    act.line.at = q;
+    draw();
+  } else if (act.kind === "eraser") { // a quick swipe is seen only here and there
+    const { last } = act, steps = Math.ceil((Math.hypot(p.x - last.x, p.y - last.y) * cam.z) / 8);
+    for (let i = 1; i <= steps; i++) rub({ x: last.x + ((p.x - last.x) * i) / steps, y: last.y + ((p.y - last.y) * i) / steps });
+    act.last = p;
+  } else if (act.kind === "size" && act.note.file) {
+    const k = Math.max(40 / act.w, (act.w + p.x - act.p.x) / act.w);
+    act.note.w = Math.round(act.w * k); act.note.h = Math.round(act.h * k);
+    draw();
+  }
+  else if (act.kind === "size") {
+    act.note.w = Math.max(100, Math.round(act.w + p.x - act.p.x));
+    act.note.least = Math.max(60, Math.round(act.h + p.y - act.p.y));
+    paint(); fit(act.note); draw();
+  } else if (act.kind === "drag") {
+    for (const { k, x, y } of act.from) {
+      const n = nodeOf(k) ? doc.cards[k] : markOf(k);
+      if (n) { n.x = Math.round(x + p.x - act.p.x); n.y = Math.round(y + p.y - act.p.y); }
+    }
+    draw();
+  } else if (act.kind === "lasso") {
+    const box = { x: Math.min(p.x, act.p.x), y: Math.min(p.y, act.p.y), w: Math.abs(p.x - act.p.x), h: Math.abs(p.y - act.p.y) };
+    picked = new Set([...act.had, ...everything().filter((id) => { const b = boxOf(id); return b && meet(box, b); })]);
+    $("lasso").hidden = false;
+    $("lasso").style.cssText = `left: ${box.x * cam.z + cam.x}px; top: ${box.y * cam.z + cam.y}px; width: ${box.w * cam.z}px; height: ${box.h * cam.z}px`;
+    draw();
+  }
+});
+function release(e) {
+  if (!act) return;
+  const a = act;
+  act = null;
+  $("lasso").hidden = true;
+  if (a.kind === "pan") remember();
+  else if (a.kind === "pen") { keep(a.was); save(); }
+  else if (a.kind === "shape") { if (a.moved) { keep(a.was); save(); } else doc.ink.pop(); } // a click draws no shape
+  else if (a.kind === "eraser") { if (marks().length !== a.count) { keep(a.was); save(); } }
+  else if (a.kind === "place") { if (e.type === "pointerup") addNote(a.p, tool === "text"); }
+  else if (["drag", "size", "end"].includes(a.kind) && a.moved) { keep(a.was); save(); }
+  else if (a.kind === "drag") {
+    if (!e.shiftKey) picked = new Set([a.id]);
+    const twice = lastTap.id === a.id && Date.now() - lastTap.time < 400;
+    lastTap = { id: a.id, time: Date.now() };
+    if (noteOf(a.id)) { if (twice) { before = copy(); write(a.id); } }
+    else if (nodeOf(a.id)) {
+      if (twice && kindOf(a.id) === "agent") tell("open", a.id.slice(5));
+    }
+  } else if (a.kind === "lasso" && !a.moved && !e.shiftKey) {
+    picked.clear();
+  }
+  draw();
+}
+board.addEventListener("pointerup", release);
+board.addEventListener("pointercancel", release);
+document.addEventListener("contextmenu", (e) => { if (e.target.tagName !== "TEXTAREA") e.preventDefault(); });
+
+/* --- keys and buttons --- */
+
+const KEYS = { c: "note", n: "note", v: "select", p: "pen", h: "highlight", a: "arrow", r: "rect", o: "ellipse", t: "text", e: "eraser" };
+function use(next) { endWriting(); tool = next; if (next !== "select") picked.clear(); draw(); }
+addEventListener("keydown", (e) => {
+  const cmd = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+  if (writing) { if (e.key === "Escape") { endWriting(); board.focus(); } return; }
+  if (cmd && key === "z") e.shiftKey ? step(undone, done) : step(done, undone);
+  else if (cmd && key === "y") step(undone, done);
+  else if (cmd && key === "a") { tool = "select"; picked = new Set(everything()); draw(); }
+  else if (cmd && (key === "=" || key === "+")) zoomTo(cam.z * 1.25);
+  else if (cmd && key === "-") zoomTo(cam.z / 1.25);
+  else if (cmd && key === "0") showAll();
+  else if (cmd) return;
+  else if (e.key === " " && e.target === board) { spaceDown = true; document.body.classList.add("panning"); }
+  else if (e.key === "Backspace" || e.key === "Delete") removePicked();
+  else if (e.key === "Escape") { picked.clear(); use("select"); }
+  else if (e.key === "Enter" && picked.size === 1 && noteOf([...picked][0])) { before = copy(); write([...picked][0]); }
+  else if (KEYS[key]) use(KEYS[key]);
+  else return;
+  e.preventDefault();
+});
+const letGo = () => { spaceDown = false; document.body.classList.remove("panning"); };
+addEventListener("keyup", (e) => { if (e.key === " ") letGo(); });
+addEventListener("blur", letGo);
+for (const b of document.querySelectorAll("[data-pick]")) b.onclick = () => use(b.dataset.pick);
+$("undo").onclick = () => step(done, undone);
+$("redo").onclick = () => step(undone, done);
+$("remove").onclick = () => ([...picked].some(markOf) ? removePicked() : remove(() => true));
+// The line after delete parts it from the zoom, but only while that is beside it.
+new ResizeObserver(() => { $("edit").lastElementChild.style.visibility = $("acts").offsetTop > $("top").offsetTop + 9 ? "hidden" : ""; }).observe($("top"));
+const ways = $("ways"), choices = [...ways.children];
+function showWays(open) {
+  ways.hidden = !open;
+  $("organize").setAttribute("aria-expanded", open);
+  if (!open) return;
+  const b = $("organize").getBoundingClientRect();
+  ways.style.top = `${b.bottom + 6}px`; ways.style.left = `${Math.max(8, b.right - ways.offsetWidth)}px`;
+  choices[0].focus();
+}
+$("organize").onclick = () => showWays(ways.hidden);
+for (const b of choices) b.onclick = () => { showWays(false); organize(b.dataset.way); };
+ways.addEventListener("keydown", (e) => {
+  e.stopPropagation(); // not a tool's key
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (step) { e.preventDefault(); choices.at((choices.indexOf(document.activeElement) + step) % choices.length).focus(); }
+  else if (e.key === "Escape") { showWays(false); $("organize").focus(); }
+});
+addEventListener("pointerdown", (e) => { if (!ways.hidden && !ways.contains(e.target) && !$("organize").contains(e.target)) showWays(false); }, true);
+addEventListener("resize", () => showWays(false));
+addEventListener("blur", () => showWays(false));
+$("revert").onclick = revert;
+$("in").onclick = () => zoomTo(cam.z * 1.25);
+$("out").onclick = () => zoomTo(cam.z / 1.25);
+$("all").onclick = showAll;
+
+/* --- start --- */
+
+// Mako's window tells the page whether it's light or dark, whichever theme is on, as it changes.
+const lightMako = matchMedia("(prefers-color-scheme: light)");
+lightMako.onchange = () => {
+  const light = lightMako.matches;
+  document.documentElement.classList.toggle("light", light);
+  [...$("colours").children].slice(4).forEach((b, i) => { b.title = b.ariaLabel = (i === 1) !== light ? "White" : "Black"; });
+};
+lightMako.onchange();
+
+function wear({ font }) {
+  if (font) document.body.style.setProperty("--font", JSON.stringify(font));
+}
+let first = true;
+(async function start() {
+  try { await loadBoard(); } catch { return void setTimeout(start, 1000); }
+  ready = true;
+  const live = new EventSource("live");
+  live.addEventListener("look", (e) => wear(JSON.parse(e.data)));
+  live.addEventListener("cards", (e) => {
+    cards = JSON.parse(e.data);
+    if (settle()) save();
+    picked = new Set([...picked].filter((id) => boxOf(id)));
+    paint();
+    if (!first) return;
+    first = false;
+    try { cam = JSON.parse(localStorage.cam); look(); } catch { showAll(); }
+    if (!everything().some((id) => { const b = boxOf(id); return b && meet({ x: -cam.x / cam.z, y: -cam.y / cam.z, w: wide() / cam.z, h: high() / cam.z }, b); })) showAll();
+  });
+})();
+</script>
