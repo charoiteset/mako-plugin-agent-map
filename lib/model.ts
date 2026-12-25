@@ -190,6 +190,19 @@ export function spaceSessionIds(params: Readonly<Record<string, unknown>> | unde
   return Array.isArray(ids) ? new Set(ids.map(String)) : null;
 }
 
+/** What the "Spaces" setting says when every space shows the same map. */
+export const ONE_MAP = "One map for all";
+
+/**
+ * The space whose map to show, named so it can be a folder, and the sessions
+ * in it. The map of every space has no name, and all sessions.
+ */
+export function mapOf(params: Readonly<Record<string, unknown>> | undefined, setting: string): { space: string; ids: Set<string> | null } {
+  const ids = setting === ONE_MAP ? null : spaceSessionIds(params);
+  const space = ids ? String(params?.space ?? "").replace(/[^\w-]/g, "_").slice(0, 64) : "";
+  return space ? { space, ids } : { space: "", ids: null };
+}
+
 export function isRunning(s: Session): boolean {
   return s.state === "running" || s.state === "starting";
 }

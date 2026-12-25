@@ -26,6 +26,7 @@ import {
   errorCode,
   errorMessage,
   groupByProject,
+  mapOf,
   mergeSessions,
   parseHistory,
   parsePrefs,
@@ -34,12 +35,11 @@ import {
   sanitizeInline,
   sanitizeText,
   serializeHistory,
-  spaceSessionIds,
   statusSince,
   statusToken,
 } from "./lib/model";
 import type { Facet, MergedSession, Prefs, ProjectGroup, RecordedMessage, Transition } from "./lib/model";
-import { boardCards, projectNodeId, render, sessionIdOfNode } from "./lib/views";
+import { boardCards, cardIds, projectNodeId, render, sessionIdOfNode } from "./lib/views";
 import type { MapState } from "./lib/views";
 
 const PREFS_KEY = "prefs-v1";
@@ -247,25 +247,35 @@ const plugin: Plugin = {
         { from: msg.fromSessionId, to: msg.toSessionId, text: sanitizeText(msg.text, 480), at },
       ];
     };
-    const messagesIn = (ctx: BlockContext): RecordedMessage[] => {
-      const ids = spaceSessionIds(ctx.tab?.params);
-      return shared.messages.filter((m) => !ids || ids.has(m.from) || ids.has(m.to));
-    };
-    /** The whiteboard's address, which helper/server.mjs leaves here; empty until that has run. */
-    const whiteboard = async (ctx: BlockContext): Promise<string> => {
+    /** The map the window should show, by its space and the "Spaces" setting. */
+    const shownMap = async (ctx: BlockContext): Promise<ReturnType<typeof mapOf>> => {
+      let setting = "";
       try {
-        return String(JSON.parse((await ctx.datafs.read("view.json")).text ?? "").url);
+        setting = (await ctx.settings.getSetting("spaces")).setting?.text ?? "";
+      } catch {
+        // Not told: each space keeps to itself.
+      }
+      return mapOf(ctx.tab?.params, setting);
+    };
+    const messagesIn = (ids: Set<string> | null): RecordedMessage[] => shared.messages.filter((m) => !ids || ids.has(m.from) || ids.has(m.to));
+    /** The address of a space's whiteboard, which helper/server.mjs leaves here; empty until that has run. */
+    const whiteboard = async (ctx: BlockContext, space: string): Promise<string> => {
+      try {
+        const url = String(JSON.parse((await ctx.datafs.read("view.json")).text ?? "").url);
+        return space ? url.replace("/?", `/space/${space}/?`) : url;
       } catch {
         return "";
       }
     };
-    let put = "";
+    const put = new Map<string, string>();
+    const told = new Set<string>();
     /** Hands the whiteboard its cards when they have changed. */
     const putCards = async (state: MapState, ctx: BlockContext): Promise<void> => {
       const cards = boardCards(state, ctx);
-      if (state.view !== "map" || cards === put) return;
-      await ctx.datafs.write("cards.json", cards);
-      put = cards;
+      const { space } = state;
+      if (state.view !== "map" || cards === put.get(space)) return;
+      await ctx.datafs.write(space ? `spaces/${space}/cards.json` : "cards.json", cards);
+      put.set(space, cards);
     };
     // The host's own type of a handler.
     type Handler = (state: MapState, ctx: GestureContext, ...args: any[]) => void | Promise<void>;
@@ -288,6 +298,7 @@ const plugin: Plugin = {
       history: [],
       now: 0,
       ...DEFAULT_PREFS,
+      space: "",
       url: "",
       hydrated: false,
       modal: null,
@@ -304,13 +315,14 @@ const plugin: Plugin = {
         { topic: "session.status", reload: true },
         { topic: "session.approvalRequested", reload: true },
         { topic: "session.message" },
+        { topic: "settings.changed", reload: true },
       ],
 
       async onEvent(state: MapState, ctx: BlockContext, ev: PluginEvent) {
         state.now = Date.now();
         if (ev.topic === "session.message") {
           recordMessage(ev, state.now);
-          state.messages = messagesIn(ctx);
+          state.messages = messagesIn((await shownMap(ctx)).ids);
         }
       },
 
@@ -324,18 +336,23 @@ const plugin: Plugin = {
           }
           state.hydrated = true;
         }
-        state.messages = messagesIn(ctx);
+        const { space, ids } = await shownMap(ctx);
         const snap = await fetchSnapshot(mako);
-        state.sessions = snap.sessions;
-        state.nodes = snap.nodes;
-        state.now = Date.now();
+        const now = Date.now();
         const past = await history.get();
         // The history is every space's: a session of another one has not ended.
-        if (reconcileHistory(past, snap.sessions, state.now)) await history.save();
-        const inSpace = spaceSessionIds(ctx.tab?.params);
-        if (inSpace) state.sessions = snap.sessions.filter((s) => inSpace.has(s.id));
-        state.history = [...past];
-        state.url = await whiteboard(ctx);
+        if (reconcileHistory(past, snap.sessions, now)) await history.save();
+        const url = await whiteboard(ctx, space);
+        const sessions = snap.sessions.filter((s) => !ids || ids.has(s.id));
+        if (space && !told.has(space)) {
+          // For a space's first map: which cards of the shared one are its own.
+          const own = cardIds(sessions, snap.nodes, ctx);
+          const others = cardIds(snap.sessions.filter((s) => !sessions.includes(s)), snap.nodes, ctx);
+          await ctx.datafs.write(`spaces/${space}/ids.json`, JSON.stringify({ own, others }));
+          told.add(space);
+        }
+        // All at once, so one space's sessions are never put on another's map.
+        Object.assign(state, { space, sessions, nodes: snap.nodes, messages: messagesIn(ids), history: [...past], now, url });
         await putCards(state, ctx);
       },
 

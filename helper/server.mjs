@@ -1,5 +1,5 @@
 // Serves Agent map's whiteboard to Mako, on this Mac only, and keeps what's on it: ink, notes, images and where cards sit.
-// The plugin writes the cards themselves to cards.json. The page's address holds a random word, so no other page can find it.
+// Each space has a map of its own under spaces/, and there is one for all of them. The plugin writes the cards themselves to each map's cards.json. The page's address holds a random word, so no other page can find it.
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAKO = process.env.MAKO_DATA ?? path.join(os.homedir(), "Library/Application Support/mako");
 const DATA = path.join(MAKO, "plugin-data/agent-map/files/global");
-const VIEW = path.join(DATA, "view.json"), CARDS = path.join(DATA, "cards.json"), BOARD = path.join(DATA, "board.json");
+const VIEW = path.join(DATA, "view.json");
 const SETTINGS = path.join(MAKO, "plugin-data/agent-map/settings.json");
 const QUICK = { agent: "claude", id: "claude-haiku-5-5", efforts: ["low"] }; // on Auto, when Mako starts with Claude
 const APP = "/Applications/mako.app";
@@ -30,12 +30,16 @@ const say = (...words) => console.error(new Date().toISOString(), ...words);
 fs.mkdirSync(DATA, { recursive: true });
 offerWhenAsked();
 
-function loadBoard() {
+/** Where a space's map is kept; the one for all spaces has no name. */
+const fileOf = (space, name) => path.join(DATA, ...(space ? ["spaces", space] : []), name);
+
+function loadBoard(space) {
+  const BOARD = fileOf(space, "board.json");
   let text;
   try {
     text = fs.readFileSync(BOARD, "utf8");
   } catch (e) {
-    if (e.code === "ENOENT") return { rev: 0, doc: null };
+    if (e.code === "ENOENT") return space ? firstBoard(space) : { rev: 0, doc: null };
     throw e;
   }
   try {
@@ -47,13 +51,45 @@ function loadBoard() {
   }
 }
 
-let board = loadBoard();
-const pages = new Set();
+/** A space's first board: from the one for all, its own cards' places and what was drawn nearest to them. That one stays as it is. */
+function firstBoard(space) {
+  const { doc } = boardOf("");
+  let ids;
+  try {
+    ids = JSON.parse(fs.readFileSync(fileOf(space, "ids.json"), "utf8"));
+  } catch {
+    return { rev: 0, doc: null }; // the plugin hasn't told
+  }
+  const { own, others } = ids, only = (some, not) => some.filter((id) => !not.includes(id) && doc?.cards[id]);
+  const mine = only(own, others), theirs = only(others, own); // a project in two spaces tells nothing
+  if (!mine.length) return { rev: 0, doc: null };
+  const far = (id, x, y) => Math.hypot(doc.cards[id].x + 116 - x, doc.cards[id].y + 38 - y); // from a card's middle
+  const nearest = (x, y) => (some) => Math.min(Infinity, ...some.map((id) => far(id, x, y)));
+  const isMine = (x, y) => nearest(x, y)(mine) < nearest(x, y)(theirs);
+  const middle = (line) => [0, 1].map((k) => { const all = line.at.filter((_, i) => i % 2 === k); return line[k ? "y" : "x"] + (Math.min(...all) + Math.max(...all)) / 2; });
+  const boxed = (n) => isMine(n.x + n.w / 2, n.y + n.h / 2);
+  return store(space, 1, {
+    ink: doc.ink.filter((line) => isMine(...middle(line))), notes: doc.notes.filter(boxed), images: (doc.images ?? []).filter(boxed),
+    cards: Object.fromEntries(own.filter((id) => doc.cards[id]).map((id) => [id, doc.cards[id]])),
+  });
+}
+
+const boards = new Map();
+function boardOf(space) {
+  if (!boards.has(space)) {
+    const board = loadBoard(space);
+    if (!board.doc) return board; // looked for again next time
+    boards.set(space, board);
+  }
+  return boards.get(space);
+}
+
+const pages = new Map(); // each open one, and its space
 const send = (res, name, value) => res.write(`event: ${name}\ndata: ${JSON.stringify(value)}\n\n`);
 
-function readCards() {
+function readCards(space) {
   try {
-    return JSON.parse(fs.readFileSync(CARDS, "utf8"));
+    return JSON.parse(fs.readFileSync(fileOf(space, "cards.json"), "utf8"));
   } catch (e) {
     if (e.code !== "ENOENT") say("cards.json:", e.message); // it's being written, and there's another event after
     return null;
@@ -69,24 +105,30 @@ function makoLook() {
   }
 }
 
-let soon;
-fs.watch(DATA, (_, name) => {
-  if (name !== "cards.json") return;
-  clearTimeout(soon);
-  soon = setTimeout(() => {
-    const cards = readCards();
-    if (cards) for (const res of pages) send(res, "cards", cards);
-  }, 30);
+const soon = new Map();
+fs.watch(DATA, { recursive: true }, (_, name) => {
+  const [, space = ""] = name?.match(/^(?:spaces\/([\w-]+)\/)?cards\.json$/) ?? [null, null];
+  if (space === null) return;
+  clearTimeout(soon.get(space));
+  soon.set(space, setTimeout(() => {
+    const cards = readCards(space);
+    if (cards) for (const [res, its] of pages) if (its === space) send(res, "cards", cards);
+  }, 30));
 });
 
-function saveBoard({ rev, doc }) {
-  if (rev !== board.rev) return false; // another window saved first
+function saveBoard(space, { rev, doc }) {
+  if (rev !== boardOf(space).rev) return false; // another window saved first
   if (![doc?.ink, doc?.notes, doc?.images].every(Array.isArray) || typeof doc.cards !== "object") throw new Error("That isn't a board");
-  const next = { rev: rev + 1, doc };
-  fs.writeFileSync(`${BOARD}.new`, JSON.stringify(next), { mode: 0o600 });
-  fs.renameSync(`${BOARD}.new`, BOARD);
-  board = next;
+  store(space, rev + 1, doc);
   return true;
+}
+function store(space, rev, doc) {
+  const board = { rev, doc }, file = fileOf(space, "board.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.new`, JSON.stringify(board), { mode: 0o600 });
+  fs.renameSync(`${file}.new`, file);
+  boards.set(space, board);
+  return board;
 }
 
 const actions = {
@@ -161,12 +203,14 @@ const { port, secret } = savedAddress();
 const server = http.createServer(async (req, res) => {
   const reply = (code, type = "text/plain", text = "") => res.writeHead(code, { ...HEADERS, "Content-Type": type }).end(text);
   const json = (code, value) => reply(code, "application/json", JSON.stringify(value));
-  const [, word, what, file] = req.url.split("?")[0].split("/");
+  const [, word, ...rest] = req.url.split("?")[0].split("/");
   if (word !== secret) return reply(404);
+  const space = rest[0] === "space" ? rest.splice(0, 2)[1] : "", [what, file] = rest;
+  if (!/^[\w-]{0,64}$/.test(space)) return reply(404);
   try {
     if (req.method === "GET" && what === "") return reply(200, "text/html; charset=utf-8", fs.readFileSync(path.join(here, "page.html")));
-    if (req.method === "GET" && what === "board") return json(200, board);
-    if (req.method === "PUT" && what === "board") return saveBoard(await body(req)) ? json(200, { rev: board.rev }) : json(409, {});
+    if (req.method === "GET" && what === "board") return json(200, boardOf(space));
+    if (req.method === "PUT" && what === "board") return saveBoard(space, await body(req)) ? json(200, { rev: boardOf(space).rev }) : json(409, {});
     if (req.method === "PUT" && what === "image") {
       const kept = keepImage(await read(req));
       return kept ? json(200, { file: kept }) : reply(415);
@@ -177,10 +221,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && what === "live") {
       res.writeHead(200, { ...HEADERS, "Content-Type": "text/event-stream" });
-      pages.add(res);
+      pages.set(res, space);
       res.on("close", () => pages.delete(res));
       send(res, "look", makoLook());
-      return send(res, "cards", readCards() ?? { nodes: [], edges: [] });
+      return send(res, "cards", readCards(space) ?? { nodes: [], edges: [] });
     }
     if (req.method === "GET" && what === "adds") return json(200, adds());
     if (req.method === "POST" && what === "sort") {

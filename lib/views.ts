@@ -69,6 +69,8 @@ export interface MapState {
   view: ViewMode;
   facet: Facet;
   windowHours: number;
+  /** The space whose map this is; empty for the one map of every space. */
+  space: string;
   /** The whiteboard's address, once its helper runs. */
   url: string;
   hydrated: boolean;
@@ -409,6 +411,12 @@ function buildMapModel(sc: Scene): MapModel {
     });
   }
   return model;
+}
+
+/** The IDs of the cards these sessions have, whatever the filter hides. */
+export function cardIds(sessions: readonly MergedSession[], nodes: readonly MeshNode[], ctx: BlockContext): string[] {
+  const machines = buildMachines(nodes, sessions, ctx.t("machine.local"));
+  return [...sessions.map((s) => sessionNodeId(s.id)), ...machines.flatMap((m) => groupByProject(m.sessions, ctx.t("noFolder")).map((grp) => projectNodeId(m, grp)))];
 }
 
 /** What the whiteboard draws: the page adds the ink, the notes and where each card sits. */

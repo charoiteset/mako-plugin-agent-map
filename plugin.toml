@@ -1,5 +1,5 @@
 id = "agent-map"
-version = "0.24.0"
+version = "0.25.0"
 publisher = "charoiteset"
 api = 2
 entry = "main.ts"
@@ -37,4 +37,5 @@ id = "choose-model"
 title = "Agent map: choose a model"
 
 [contributes.settings]
+spaces = { type = "select", label = "Spaces", description = "One map per space keeps each space's agents, notes and drawings to that space. One map for all shows every space's agents on the same map, in every space.", default = "One map per space", options = ["One map per space", "One map for all"] }
 adds = { type = "select", label = "Text to add", description = "What Put in order writes over each group. Details are a short line under each title.", default = "Sort with titles", options = ["None, just sort", "Sort with titles", "Sort with details"] }

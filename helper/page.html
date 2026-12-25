@@ -474,7 +474,8 @@ WIDTHS.forEach(([name, line, , tall], i) => {
 
 /* --- the view --- */
 
-const remember = () => { localStorage.cam = JSON.stringify(cam); };
+const CAM = `cam${location.pathname.match(/\/space\/([\w-]+)/)?.[1] ?? ""}`; // each space's map keeps its own view
+const remember = () => { localStorage[CAM] = JSON.stringify(cam); };
 function zoomTo(z, x = wide() / 2, y = high() / 2) {
   z = Math.min(4, Math.max(.1, z));
   cam = { x: x - ((x - cam.x) / cam.z) * z, y: y - ((y - cam.y) / cam.z) * z, z };
@@ -518,17 +519,19 @@ function step(from, to) {
   draw(); save();
 }
 
-let timer, saving = false, again = false;
+let timer, saving = false, again = false, edits = 0, kept = 0;
 function trouble(words) { $("trouble").textContent = words; $("trouble").hidden = false; clearTimeout(trouble.timer); trouble.timer = setTimeout(() => { $("trouble").hidden = true; }, 5000); }
-const save = () => { if (ready) { clearTimeout(timer); timer = setTimeout(store, 250); } };
+const save = () => { if (ready) { edits++; clearTimeout(timer); timer = setTimeout(store, 250); } };
 async function store() {
   if (saving) return void (again = true);
   saving = true; again = false;
+  const upTo = edits;
   try {
     const answer = await fetch("board", { method: "PUT", body: JSON.stringify({ rev, doc }) });
     if (answer.status === 409) await loadBoard(); // another window saved first
     else if (!answer.ok) throw new Error(answer.status);
     else ({ rev } = await answer.json());
+    kept = upTo;
   } catch {
     trouble("Not saved. Trying again…");
     again = false;
@@ -536,6 +539,21 @@ async function store() {
   }
   saving = false;
   if (again) store();
+}
+// Another space's map takes this page's place at once, too soon to save. So what isn't saved is set aside, and the page that comes hands it in.
+addEventListener("pagehide", () => {
+  endWriting();
+  if (kept !== edits) localStorage[`unsaved:${location.pathname}`] = JSON.stringify({ rev, doc });
+});
+async function handIn() {
+  for (const key of Object.keys(localStorage).filter((k) => k.startsWith("unsaved:"))) {
+    const left = JSON.parse(localStorage[key]);
+    for (const from of [left.rev, left.rev + 1]) { // a save on its way then may have arrived
+      const answer = await fetch(`${key.slice(8)}board`, { method: "PUT", body: JSON.stringify({ rev: from, doc: left.doc }) });
+      if (answer.status !== 409) break;
+    }
+    delete localStorage[key];
+  }
 }
 async function loadBoard() {
   const found = await (await fetch("board")).json();
@@ -1017,7 +1035,7 @@ function wear({ font }) {
 }
 let first = true;
 (async function start() {
-  try { await loadBoard(); } catch { return void setTimeout(start, 1000); }
+  try { await handIn(); await loadBoard(); } catch { return void setTimeout(start, 1000); }
   ready = true;
   const live = new EventSource("live");
   live.addEventListener("look", (e) => wear(JSON.parse(e.data)));
@@ -1028,7 +1046,7 @@ let first = true;
     paint();
     if (!first) return;
     first = false;
-    try { cam = JSON.parse(localStorage.cam); look(); } catch { showAll(); }
+    try { cam = JSON.parse(localStorage[CAM]); look(); } catch { showAll(); }
     if (!everything().some((id) => { const b = boxOf(id); return b && meet({ x: -cam.x / cam.z, y: -cam.y / cam.z, w: wide() / cam.z, h: high() / cam.z }, b); })) showAll();
   });
 })();

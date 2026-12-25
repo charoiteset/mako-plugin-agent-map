@@ -6,6 +6,12 @@ See which agents are working, which are waiting for you, and how they relate, ac
 
 It has three windows: **Board**, **Map** and **Timeline**. Switch between them at the top left. The menu at the top right picks which agents all three show: Active, Needs you, Working, Idle, Saved or All.
 
+## One map per space, or one for all
+
+Each space has a map of its own, with only its agents, notes, drawings and images. To see every space's agents on one map instead, set **Spaces** to **One map for all** in the plugin's settings. The two are kept apart, so you can switch back and forth.
+
+If you drew on the map before version 0.25.0, each space takes over what was drawn nearest its own agents the first time you open its map. The old map stays as it was, under **One map for all**.
+
 ## Open a chat from the map
 
 Double-click an agent, such as "Write the release notes", and Mako takes you to its chat.
