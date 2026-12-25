@@ -68,10 +68,10 @@ When the map gets messy, **Put in order** tidies it. Pick how:
 
 All three also group your sticky notes by what they say. Circles and arrows move along with what they point at. **Revert** puts everything back where it was, even after you close and reopen the map.
 
-Two settings change how it works:
+Two things change how it works:
 
-- **Model**: which model does the sorting. Auto uses Haiku.
-- **Text to add**: only sort, add a title to each group, or add a title and a line of detail, as in the pictures. It starts on titles.
+- **Model**: which model does the sorting. Auto uses the agent Mako starts with. To pick another, press Command+K and run **Agent map: choose a model**.
+- **Text to add**, in the settings: only sort, add a title to each group, or add a title and a line of detail, as in the pictures. It starts on titles.
 
 ## Timeline
 
@@ -110,7 +110,7 @@ Update and remove it in Mako, under Settings > Plugins. Its helper follows by it
 
 ## Good to know
 
-- Needs a Mac, Mako 0.32.3 or later, [Node](https://nodejs.org) and [Claude Code](https://claude.com/claude-code), signed in.
+- Needs a Mac, Mako 0.32.3 or later, [Node](https://nodejs.org), and an agent that works in Mako, signed in, such as Claude Code or Codex.
 - Put in order sends the titles of your agents' tasks and your notes to the model you picked, on your own account, and only when you press it.
 - It's in English and Korean.
 - The agents and notes in the pictures are made up.

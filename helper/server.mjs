@@ -8,15 +8,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { askModel, offer, picked } from "./models.mjs";
+import { askModel, modelFor, offerWhenAsked } from "./models.mjs";
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAKO = process.env.MAKO_DATA ?? path.join(os.homedir(), "Library/Application Support/mako");
 const DATA = path.join(MAKO, "plugin-data/agent-map/files/global");
 const VIEW = path.join(DATA, "view.json"), CARDS = path.join(DATA, "cards.json"), BOARD = path.join(DATA, "board.json");
-const SETTINGS = path.join(MAKO, "plugin-data/agent-map/settings.json"), MANIFEST = path.join(here, "../plugin.toml");
-const QUICK = { agent: "claude", id: "claude-haiku-5-5", efforts: ["low"] }; // what Auto means
+const SETTINGS = path.join(MAKO, "plugin-data/agent-map/settings.json");
+const QUICK = { agent: "claude", id: "claude-haiku-5-5", efforts: ["low"] }; // on Auto, when Mako starts with Claude
 const APP = "/Applications/mako.app";
 const IMAGES = path.join(DATA, "images");
 const KINDS = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
@@ -28,8 +28,7 @@ const HEADERS = {
 const say = (...words) => console.error(new Date().toISOString(), ...words);
 
 fs.mkdirSync(DATA, { recursive: true });
-offer(MANIFEST, "model");
-setInterval(offer, 10 * 60_000, MANIFEST, "model");
+offerWhenAsked();
 
 function loadBoard() {
   let text;
@@ -124,7 +123,7 @@ const sorted = new Map(); // the same things need no second reading
 
 /** Which notes or agents (kind) belong together by what their texts say, and a heading for each group, as the model in the plugin's settings reads them. */
 async function sort(kind, texts) {
-  const asked = JSON.stringify(texts.map((t) => t.slice(0, 500))), model = picked(SETTINGS, "model", QUICK), rules = SORTERS[kind] + (adds() === "summaries" ? SUMMARY : ""), known = model.id + rules + asked;
+  const asked = JSON.stringify(texts.map((t) => t.slice(0, 500))), model = await modelFor("model", QUICK), rules = SORTERS[kind] + (adds() === "summaries" ? SUMMARY : ""), known = model.id + rules + asked;
   if (sorted.has(known)) return sorted.get(known);
   const stdout = await askModel(model, rules, asked, 25_000);
   const answer = JSON.parse(stdout.match(/\[\s*\{.*\}\s*\]/s)[0]);

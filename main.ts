@@ -8,6 +8,8 @@
 // Status changes are recorded plugin-wide (`[[contributes.events]]`,
 // `mako.events.on`) so the timeline has history from before the view opened.
 
+// @ts-ignore: plain JavaScript, the same in every plugin
+import { chooseModel } from "./models.js";
 import type { BlockContext, GestureContext, Mako, Node as MeshNode, Plugin, PluginEvent, Project, Session } from "@mako/plugin";
 
 // @ts-ignore: plain JavaScript, the same in every plugin
@@ -114,6 +116,7 @@ function resolveProjectRoot(projects: readonly Project[], target: string): { pro
 
 const plugin: Plugin = {
   activate(mako: Mako) {
+    chooseModel(mako, { id: "agent-map", title: "Agent map", icon: "layout-grid", jobs: [{"key": "model", "label": "Model", "about": "Sorts notes and agents when you press Put in order. Auto uses Haiku if Mako starts with Claude, and otherwise the agent it does start with."}] });
     mako.i18n.register(I18N);
 
     const history = stored<Transition[]>(mako, HISTORY_KEY, parseHistory, serializeHistory);

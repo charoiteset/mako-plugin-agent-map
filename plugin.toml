@@ -1,5 +1,5 @@
 id = "agent-map"
-version = "0.23.5"
+version = "0.24.0"
 publisher = "charoiteset"
 api = 2
 entry = "main.ts"
@@ -26,6 +26,15 @@ title = "Refresh Agent map"
 id = "next-waiting"
 title = "Open the Agent Waiting Longest"
 
+[[contributes.block]]
+id = "models"
+title = "Agent map: model"
+icon = "layout-grid"
+slots = ["tab"]
+
+[[contributes.command]]
+id = "choose-model"
+title = "Agent map: choose a model"
+
 [contributes.settings]
-model = { type = "select", label = "Model", description = "Sorts notes and agents when you press Put in order. Auto is the quickest.", default = "Auto (Haiku: fast)", options = ["Auto (Haiku: fast)", "Haiku", "Sonnet", "Opus", "Fable"] }
 adds = { type = "select", label = "Text to add", description = "What Put in order writes over each group. Details are a short line under each title.", default = "Sort with titles", options = ["None, just sort", "Sort with titles", "Sort with details"] }

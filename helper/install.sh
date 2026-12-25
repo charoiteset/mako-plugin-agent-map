@@ -17,9 +17,28 @@ if [ "$1" = remove ]; then
 fi
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 missing=""
-for program in node claude; do command -v "$program" >/dev/null || missing="$missing $program"; done
+for program in node ; do command -v "$program" >/dev/null || missing="$missing $program"; done
 case "$missing" in *node*) echo "Node is missing. Get it from https://nodejs.org, then run this again."; exit 1;; esac
 mkdir -p "$data/files/global/in" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+# Mako's own command, which this plugin's helper asks Mako with. The app doesn't come with it, so it's fetched from Mako's release and checked.
+tool="$data/bin/mako"
+app=/Applications/mako.app
+[ -d "$app" ] || app="$HOME/Applications/mako.app"
+version=$(defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null) || version=""
+if [ -n "$version" ] && [ "$(cat "$data/bin/version" 2>/dev/null)" != "$version" ]; then
+  arch=arm64; [ "$(uname -m)" = arm64 ] || arch=amd64
+  name="mako-cli-$version-darwin-$arch"
+  from="https://github.com/ironpark/mako/releases/download/v$version/$name.tar.gz"
+  temp=$(mktemp -d)
+  if curl -fsSL "$from" -o "$temp/$name.tar.gz" && curl -fsSL "$from.sha256" -o "$temp/sum" && (cd "$temp" && shasum -a 256 -c sum >/dev/null) && tar xzf "$temp/$name.tar.gz" -C "$temp"; then
+    mkdir -p "$data/bin"
+    mv -f "$temp/$name/mako" "$tool"
+    echo "$version" > "$data/bin/version"
+  else
+    echo "Couldn't get Mako's command, so Agent map can't start agents by itself yet. Run this again later."
+  fi
+  rm -rf "$temp"
+fi
 
 # macOS starts this. It cleans up after itself once the plugin is gone from Mako.
 start='if [ ! -f "$1" ]; then
@@ -38,7 +57,7 @@ plutil -insert Label -string "$label" "$agent"
 plutil -insert ProgramArguments -json '["/bin/sh", "-c"]' "$agent"
 for word in "$start" mako "$here/server.mjs" "$label" "$log"; do plutil -insert ProgramArguments -string "$word" -append "$agent"; done
 places=""
-for program in node claude; do found=$(command -v "$program") && places="$places$(dirname "$found"):"; done
+for program in node  claude codex; do found=$(command -v "$program") && places="$places$(dirname "$found"):"; done
 plutil -insert EnvironmentVariables -dictionary "$agent"
 plutil -insert EnvironmentVariables.PATH -string "$places$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$agent"
 plutil -insert StandardOutPath -string "$log" "$agent"
