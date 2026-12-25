@@ -11,6 +11,20 @@
       "key": "ed25519:CC7KsAV1dbTl7gUB0rfO9Tf4jHPgqggnMQYkd6qdlcs",
       "versions": [
         {
+          "version": "0.23.5",
+          "api": 2,
+          "url": "https://github.com/charoiteset/mako-plugin-agent-map/releases/download/v0.23.5/agent-map-0.23.5.makoplugin",
+          "sha256": "2174f9cb27181967665bd5ed558e4acf46b7d3da7c8438d5ec649c62698da86f",
+          "size": 170091,
+          "permissions": [
+            "sessions:read",
+            "storage",
+            "sessions:write",
+            "fs:project",
+            "fs:data"
+          ]
+        },
+        {
           "version": "0.23.4",
           "api": 2,
           "url": "https://github.com/charoiteset/mako-plugin-agent-map/releases/download/v0.23.4/agent-map-0.23.4.makoplugin",
