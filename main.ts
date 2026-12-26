@@ -26,6 +26,7 @@ import {
   errorCode,
   errorMessage,
   groupByProject,
+  placesOf,
   mapOf,
   mergeSessions,
   parseHistory,
@@ -38,7 +39,7 @@ import {
   statusSince,
   statusToken,
 } from "./lib/model";
-import type { Facet, MergedSession, Prefs, ProjectGroup, RecordedMessage, Transition } from "./lib/model";
+import type { Facet, MergedSession, Prefs, ProjectGroup, RecordedMessage, SpaceList, Transition } from "./lib/model";
 import { boardCards, cardIds, projectNodeId, render, sessionIdOfNode } from "./lib/views";
 import type { MapState } from "./lib/views";
 
@@ -267,6 +268,14 @@ const plugin: Plugin = {
         return "";
       }
     };
+    /** Mako's spaces, which helper/server.mjs leaves here; null until that has run. */
+    const spaceList = async (ctx: BlockContext): Promise<SpaceList | null> => {
+      try {
+        return JSON.parse((await ctx.datafs.read("spaces.json")).text ?? "");
+      } catch {
+        return null;
+      }
+    };
     const put = new Map<string, string>();
     const told = new Set<string>();
     /** Hands the whiteboard its cards when they have changed. */
@@ -294,6 +303,7 @@ const plugin: Plugin = {
     const initialState = (): MapState => ({
       sessions: [],
       nodes: [],
+      places: {},
       messages: [],
       history: [],
       now: 0,
@@ -351,8 +361,9 @@ const plugin: Plugin = {
           await ctx.datafs.write(`spaces/${space}/ids.json`, JSON.stringify({ own, others }));
           told.add(space);
         }
+        const places = placesOf(snap.sessions, await spaceList(ctx), mapOf(ctx.tab?.params, ""));
         // All at once, so one space's sessions are never put on another's map.
-        Object.assign(state, { space, sessions, nodes: snap.nodes, messages: messagesIn(ids), history: [...past], now, url });
+        Object.assign(state, { space, sessions, places, nodes: snap.nodes, messages: messagesIn(ids), history: [...past], now, url });
         await putCards(state, ctx);
       },
 

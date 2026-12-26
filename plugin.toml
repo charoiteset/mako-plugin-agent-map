@@ -1,5 +1,5 @@
 id = "agent-map"
-version = "0.25.0"
+version = "0.26.0"
 publisher = "charoiteset"
 api = 2
 entry = "main.ts"

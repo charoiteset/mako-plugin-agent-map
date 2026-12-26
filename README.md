@@ -36,7 +36,7 @@ Right-click a card to open the session, send it a message, spawn a subagent or c
 
 ![The Map, with agents, sticky notes, a circle and an arrow](images/map.jpg)
 
-A whiteboard with your agents on it. Lines join each project to its agents, and agents to their subagents. A dashed line means two agents sent each other a message while the map was open. Drag anything where you want it, and it stays there.
+A whiteboard with your agents on it. Each project's card has the name and colour of its space in Mako, with the project's folder below it, such as `#trailhead`. Lines join each project to its agents, and agents to their subagents. A dashed line means two agents sent each other a message while the map was open. Drag anything where you want it, and it stays there.
 
 | Tool | Key | |
 |---|---|---|

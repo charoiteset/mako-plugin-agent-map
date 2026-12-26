@@ -105,6 +105,29 @@ function makoLook() {
   }
 }
 
+/** Mako's spaces and projects, for the plugin, which can't read Mako's own files: as spaces.json, when they change. */
+function passSpaces() {
+  try {
+    const { doc = {} } = JSON.parse(fs.readFileSync(path.join(MAKO, "workspace.json"), "utf8"));
+    const list = JSON.stringify({
+      spaces: (doc.spaces ?? []).map(({ id, name, color, owners, projects, hidden, sessions }) => ({ id, name, color, owners, projects, hidden, sessions })),
+      fallback: doc.default_space,
+      projects: (doc.projects ?? []).map((p) => ({
+        id: p.id, owners: (p.roots ?? []).map((r) => r.owner).filter(Boolean),
+        folders: (p.roots ?? []).flatMap((r) => r.locations ?? []).map(({ node, path }) => ({ node, path })),
+      })),
+    }), file = path.join(DATA, "spaces.json");
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === list) return;
+    fs.writeFileSync(`${file}.new`, list, { mode: 0o600 });
+    fs.renameSync(`${file}.new`, file);
+  } catch (e) {
+    if (e.code !== "ENOENT") say("workspace.json:", e.message); // it's being written, and there's another event after
+  }
+}
+passSpaces();
+let passing;
+fs.watch(MAKO, (_, name) => { if (name === "workspace.json") { clearTimeout(passing); passing = setTimeout(passSpaces, 100); } });
+
 const soon = new Map();
 fs.watch(DATA, { recursive: true }, (_, name) => {
   const [, space = ""] = name?.match(/^(?:spaces\/([\w-]+)\/)?cards\.json$/) ?? [null, null];

@@ -203,6 +203,72 @@ export function mapOf(params: Readonly<Record<string, unknown>> | undefined, set
   return space ? { space, ids } : { space: "", ids: null };
 }
 
+/** Mako's spaces and projects, as helper/server.mjs passes them on in spaces.json. */
+export interface SpaceList {
+  spaces: { id: string; name: string; color?: string; owners?: string[]; projects?: string[]; hidden?: string[]; sessions?: string[] }[];
+  /** The space of what nothing else places; the first when it names none. */
+  fallback?: string;
+  projects: { id: string; owners: string[]; folders: { node: string; path: string }[] }[];
+}
+
+/** The space an agent is in. */
+export interface Place {
+  id: string;
+  name: string;
+  color: string;
+  /** Kept there, away from the space of its project. */
+  away: boolean;
+}
+
+/**
+ * The space of each session, by Mako's own rules (internal/wire/workspace/placement.go):
+ * the one that keeps it or the agent that started it, else its project's.
+ * shown is the space the window shows and the sessions Mako says are in it, which goes first.
+ */
+export function placesOf(sessions: readonly MergedSession[], list: SpaceList | null, shown?: { space: string; ids: Set<string> | null }): Record<string, Place> {
+  const spaces = list?.spaces ?? [];
+  if (!list || !spaces.length) return {};
+  const keyOf = (node: string | undefined, id: string): string => `${node ?? ""}\0${id}`;
+  const byKey = new Map(sessions.map((s) => [keyOf(s.nodeId, s.id), s]));
+  const keeper = (s: MergedSession) => {
+    const seen = new Set<string>();
+    for (let key = keyOf(s.nodeId, s.id); key && !seen.has(key); ) {
+      const space = spaces.find((sp) => sp.sessions?.includes(key));
+      if (space) return space;
+      seen.add(key);
+      const at = byKey.get(key);
+      key = at?.parentSessionId ? keyOf(at.parentNodeId || at.nodeId, at.parentSessionId) : "";
+    }
+    return undefined;
+  };
+  const home = (s: MergedSession) => {
+    const dir = s.project ?? "";
+    let project: SpaceList["projects"][number] | undefined;
+    let deepest = -1;
+    for (const p of list.projects) {
+      for (const f of p.folders) {
+        if (f.node === s.nodeId && f.path.length > deepest && (dir === f.path || dir.startsWith(`${f.path}/`))) [project, deepest] = [p, f.path.length];
+      }
+    }
+    const section = project?.id ?? keyOf(s.nodeId, dir);
+    const owners = project?.owners.map((o) => o.toLowerCase()) ?? [];
+    return (
+      spaces.find((sp) => sp.projects?.includes(section)) ??
+      spaces.find((sp) => !sp.hidden?.includes(section) && sp.owners?.some((o) => owners.includes(o.toLowerCase()))) ??
+      spaces.find((sp) => sp.id === list.fallback) ??
+      spaces[0]
+    );
+  };
+  const told = shown?.ids ? spaces.find((sp) => sp.id === shown.space) : undefined;
+  const places: Record<string, Place> = {};
+  for (const s of sessions) {
+    const its = home(s);
+    const space = told && shown?.ids?.has(s.id) ? told : (keeper(s) ?? its);
+    places[s.id] = { id: space.id, name: sanitizeText(space.name, 64), color: space.color ?? "", away: space !== its };
+  }
+  return places;
+}
+
 export function isRunning(s: Session): boolean {
   return s.state === "running" || s.state === "starting";
 }

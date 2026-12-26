@@ -45,6 +45,8 @@ button:disabled { opacity: .35; }
 .card.done i { background: var(--green); }
 .card.stopped { opacity: .6; }
 .card.home { width: 216px; height: 58px; padding: 0 14px; background: var(--line); box-shadow: none; }
+/* a space, as Mako marks what is picked in one */
+.card.home.space { background: color-mix(in srgb, var(--space) 24%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--space) 44%, var(--bg)); }
 .home b { -webkit-line-clamp: 1; font-weight: 600; } .home i { display: none; } .home span { color: inherit; opacity: .75; }
 .picked:not(svg) { outline: 2px solid var(--fg); outline-offset: 3px; }
 @keyframes breathe { 50% { opacity: .35; } }
@@ -143,6 +145,7 @@ const INK = [["Red", "#f12e2f"], ["Yellow", "#ffc22e"], ["Green", "#299f51"], ["
 const PAPER = ["#f4a9a4", "#f6dc85", "#b4dcaa", "#a4c8f0", "var(--paper-black)", "var(--paper-white)"]; // a note in each of them
 const WIDTHS = [["Thin", 2.5, 19, 2], ["Medium", 4.5, 27, 4], ["Thick", 9, 42, 8]]; // of a line, of text, of its button
 const DRAWS = ["pen", "highlight", "arrow", "rect", "ellipse"];
+const SPACES = { gray: "#9aa0a6", orange: "#e08a5f", amber: "#d9b450", green: "#5fbf7a", teal: "#4fb8b0", blue: "#6aa7ff", purple: "#a993ff" }; // lookColors in Mako's projectlook.go
 const WIDE = { home: [216, 58], agent: [232, 76] };
 const GAP = 16, REACH = 90; // between agents, and from a card to those it leads to
 
@@ -371,10 +374,11 @@ function paint() {
     const p = doc.cards[n.id];
     if (!p) continue;
     const node = el(n.id, () => div("<i></i><b></b><span></span>"));
-    put(node, "className", `card ${kindOf(n.id)} ${n.status ?? ""}`);
+    put(node, "className", `card ${kindOf(n.id)} ${n.status ?? ""}${SPACES[n.space] ? " space" : ""}`);
+    node.style.setProperty("--space", SPACES[n.space] ?? "");
     put(node.children[1], "textContent", n.label);
     put(node.children[2], "textContent", n.detail ?? "");
-    put(node, "title", n.label);
+    put(node, "title", n.space === undefined ? n.label : `${n.label} ${n.detail}`);
     const o = off(n.id);
     node.style.transform = `translate(${p.x + o.x}px, ${p.y + o.y}px)`;
     mark(n.id, node);

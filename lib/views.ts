@@ -50,6 +50,7 @@ import type {
   MachineGroup,
   MergedSession,
   Phase,
+  Place,
   ProjectGroup,
   RecordedMessage,
   Transition,
@@ -63,6 +64,8 @@ export type Modal =
 export interface MapState {
   sessions: MergedSession[];
   nodes: MeshNode[];
+  /** The space of each session, by its ID; empty when that isn't known. */
+  places: Record<string, Place>;
   messages: RecordedMessage[];
   history: Transition[];
   now: number;
@@ -269,15 +272,30 @@ export function projectNodeId(machine: MachineGroup, project: ProjectGroup): str
 
 interface MapModel {
   nodes: GraphNode[];
+  /** The space each project's card stands for. */
+  places: Map<string, Place>;
   edges: GraphEdge[];
   machines: Map<string, MachineGroup>;
   projects: Map<string, { project: ProjectGroup; machine: MachineGroup }>;
   sessions: Set<string>;
 }
 
+/** A project's sessions by the space they are in. */
+function bySpace(state: MapState, whole: ProjectGroup): { grp: ProjectGroup; place?: Place }[] {
+  const parts = new Map<string, MergedSession[]>();
+  for (const s of whole.sessions) {
+    const id = state.places?.[s.id]?.id ?? "";
+    parts.set(id, [...(parts.get(id) ?? []), s]);
+  }
+  return [...parts.values()].map((sessions) => ({
+    grp: { ...groupByProject(sessions, whole.name)[0], name: whole.name },
+    place: state.places?.[sessions[0].id],
+  }));
+}
+
 function buildMapModel(sc: Scene): MapModel {
   const { state, ctx } = sc;
-  const model: MapModel = { nodes: [], edges: [], machines: new Map(), projects: new Map(), sessions: new Set() };
+  const model: MapModel = { nodes: [], places: new Map(), edges: [], machines: new Map(), projects: new Map(), sessions: new Set() };
   // The graph takes a bounded number of cards: past it the most urgent
   // sessions are the ones mapped (sc.visible is in that order).
   const mapped = sc.visible.slice(0, MAX_MAP_SESSIONS);
@@ -320,9 +338,13 @@ function buildMapModel(sc: Scene): MapModel {
 
     // Cards keep their order as agents change status, so the layout holds
     // still: projects by name, a project's sessions oldest first.
-    const projects = groupByProject(m.sessions, ctx.t("noFolder")).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
-    for (const grp of projects) {
-      const projectId = projectNodeId(m, grp);
+    const projects = groupByProject(m.sessions, ctx.t("noFolder"))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
+      .flatMap((whole) => bySpace(state, whole));
+    for (const { grp, place } of projects) {
+      // On the map of every space, a project with agents in two has a card in each.
+      const projectId = projectNodeId(m, grp) + (place?.away && !state.space ? `-${safeKeyPart(place.id, "x")}` : "");
+      if (place) model.places.set(projectId, place);
       const hull = sanitizeText(machines.length > 1 ? `${m.name} · ${grp.name}` : grp.name, 64);
       const summary = [
         ctx.t("project.agents", { n: grp.sessions.length }),
@@ -421,9 +443,14 @@ export function cardIds(sessions: readonly MergedSession[], nodes: readonly Mesh
 
 /** What the whiteboard draws: the page adds the ink, the notes and where each card sits. */
 export function boardCards(state: MapState, ctx: BlockContext): string {
-  const { nodes, edges } = buildMapModel(buildScene(state, null as unknown as Ui, ctx));
+  const { nodes, edges, places } = buildMapModel(buildScene(state, null as unknown as Ui, ctx));
   return JSON.stringify({
-    nodes: nodes.map((n) => ({ id: n.id, label: n.label, detail: n.subtitle, status: n.status })),
+    nodes: nodes.map((n) => {
+      const place = places.get(n.id);
+      return place
+        ? { id: n.id, label: place.name, detail: `#${n.label}`, status: n.status, space: place.color }
+        : { id: n.id, label: n.label, detail: n.subtitle, status: n.status };
+    }),
     edges: edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, label: e.label })),
   });
 }
